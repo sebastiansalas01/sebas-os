@@ -64,3 +64,23 @@ node server/banking/cli.mjs verify         # tabla EUR/USD/GBP sin importes
 - El nombre exacto de Wise en Enable Banking y sus países.
 - Si Wise muestra cada divisa como una cuenta aparte.
 - Cuántos días de historial da Wise.
+
+## Bloqueo del retorno (27-11-2026)
+
+La página de retorno en GitHub Pages queda **sin publicar**. Enable Banking devuelve `code` y `state` en la consulta de la URL, y el servidor de GitHub recibiría esos parámetros en su petición antes de que el JavaScript limpie la barra. La configuración local volvió a `https://localhost:8790/callback`, para que ningún flujo mande el código a un hosting público por error.
+
+Lo que se comprobó:
+
+- **Enable Banking rechaza `http://`**: el panel respondió «uses unsupported scheme» con `http://localhost`, así que el bucle local por http no sirve.
+- **`https://localhost` sí se acepta**, pero con un certificado propio Chrome avisa «La conexión no es segura».
+- **Los esquemas propios** (`sebasos://`) no figuran en la documentación, y por el error anterior probablemente también se rechazan. No se probaron.
+- **No hay `response_mode` ni fragmento**: la documentación solo describe el código en la consulta.
+- **No hay webhook de autorización AIS**: el único webhook es el de estado de pagos.
+- **Los widgets no evitan la redirección**: el resultado sigue llegando por la redirección con `?code=`.
+- **Canjear el código exige el JWT firmado** con la clave privada. El código caduca, aunque la documentación no dice en cuánto tiempo.
+
+Salidas posibles para un retorno directo al Mac sin avisos:
+
+1. **Un dominio propio que apunte a `127.0.0.1`**, por ejemplo `banca.<dominio>`, con un certificado público válido sacado de Let's Encrypt con el reto DNS-01. El navegador va directo al Mac por https sin avisos, y ningún hosting recibe el código: solo se resuelve el DNS. No toca el llavero del sistema. Hace falta un dominio y acceso a su DNS.
+2. **Un certificado local de confianza (mkcert)**. Agrega una autoridad raíz al llavero, lo que cambia la confianza del sistema. Por eso se descarta.
+3. **Preguntar a Enable Banking** (support.api@enablebanking.com) si aceptan `http://127.0.0.1` o un esquema propio para producción restringida.
