@@ -1,0 +1,65 @@
+# Wise Personal por Enable Banking · solo lectura
+
+## Estado
+
+Código en `server/banking/`, probado con un Enable Banking simulado y datos de prueba inventados. No hay conexión real todavía. La aplicación de Enable Banking aún no está registrada, y no hay sesión ni movimientos reales. La PWA de GitHub Pages no toca nada de esto: el servicio corre solo en el Mac, en `127.0.0.1`.
+
+- Solo lectura: el cliente solo conoce `/application`, `/aspsps`, `/auth`, `/sessions` y `/accounts/{uid}/details|balances|transactions`. Los pagos no están implementados y cualquier otra ruta se rechaza antes de salir.
+- La autorización pide `balances` y `transactions`, con `psu_type: personal`.
+- Producción restringida: con "Activate by linking accounts", la aplicación solo puede leer las cuentas que vinculó su dueño. Enable Banking quita las demás.
+- La sincronización automática y el panel de presupuesto no están implementados. Quedan bloqueados (`autoSync: false`, `readyForAutoSync: false`) hasta verificar movimientos y reembolsos en EUR, USD y GBP.
+
+## Archivos fuera del repositorio
+
+| Qué | Dónde | Permisos |
+|---|---|---|
+| Clave privada RSA de 4096 bits | `~/.config/sebas-os/enablebanking/private.pem` | 0600, directorio 0700, excluido de Time Machine |
+| Certificado público (para subir) | `~/.config/sebas-os/enablebanking/public.crt` | 0644 |
+| Configuración (`appId`, `redirectUrl`, `country`) | `~/.config/sebas-os/enablebanking/config.json` | 0600 |
+| Sesiones y movimientos | `~/.local/share/sebas-os/banking/state.json` | 0600, directorio 0700 |
+
+Ninguna de estas rutas está sincronizada con iCloud. El código se niega a guardar la clave o los datos dentro del repositorio, y a usar una clave legible por otros usuarios.
+
+## Registro en Enable Banking (Control Panel)
+
+1. Entra en https://enablebanking.com/cp/applications. Se entra con un enlace por correo.
+2. Registra una aplicación nueva con `Environment = Production`.
+3. Elige darle tu propia clave pública y sube `public.crt`. No uses la opción de generar la clave en el navegador.
+4. En la URL de redirección pon `http://localhost:8790/callback`. Si el formulario no acepta `http://localhost` en producción, usa otra que acepte y cámbiala también en `redirectUrl` del `config.json`.
+5. Copia el `app_id` que devuelve el registro en `appId` del `config.json`.
+6. Pulsa **Activate by linking accounts** y aprueba en Wise el acceso de solo lectura a tus cuentas.
+
+## Después de autorizar
+
+```bash
+node server/banking/cli.mjs check          # la app responde y está activa
+node server/banking/cli.mjs aspsps GB      # confirma el nombre y país de Wise
+node server/banking/cli.mjs serve          # http://localhost:8790 → Conectar Wise
+node server/banking/cli.mjs sync --days 90 # descarga manual
+node server/banking/cli.mjs verify         # tabla EUR/USD/GBP sin importes
+```
+
+`verify` muestra cuentas, número de movimientos, cargos, abonos, pendientes, posibles reembolsos y el rango de fechas de cada divisa. No muestra importes, contrapartes ni identificadores. Los reembolsos se detectan por el texto del abono (refund, reembolso, devolución, reversal, chargeback). Antes de activar nada automático hay que confirmarlos a mano contra la app de Wise.
+
+`node server/banking/cli.mjs revoke` cierra las sesiones en Enable Banking. Retirar el permiso en Wise es un paso aparte.
+
+## Pruebas
+
+`tests/banking.test.cjs` cubre:
+
+- El JWT: firma RS256 verificada con la clave pública, `kid`, `iss`, `aud` y tope de 24 horas.
+- El bloqueo de pagos.
+- El flujo completo de autorización y callback, con su `state` de un solo uso y el error del banco.
+- La paginación, incluida una página vacía.
+- Los movimientos sin duplicados y los reembolsos en las tres divisas.
+- Los permisos 0600/0700.
+- Que el servidor HTTP solo atienda a `localhost` y que escape lo que muestra.
+
+`node server/banking/cli.mjs serve --mock` levanta el servicio con el banco simulado, para probar el flujo en el navegador.
+
+## Sin verificar
+
+- Que Enable Banking acepte `http://localhost` como redirección en producción.
+- El nombre exacto de Wise en Enable Banking y sus países.
+- Si Wise muestra cada divisa como una cuenta aparte.
+- Cuántos días de historial da Wise.
