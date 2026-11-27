@@ -15,7 +15,6 @@ Código en `server/banking/`, probado con un Enable Banking simulado y datos de 
 |---|---|---|
 | Clave privada RSA de 4096 bits | `~/.config/sebas-os/enablebanking/private.pem` | 0600, directorio 0700, excluido de Time Machine |
 | Certificado público (para subir) | `~/.config/sebas-os/enablebanking/public.crt` | 0644 |
-| Certificado TLS de localhost (para el callback https) | `~/.config/sebas-os/enablebanking/localhost-*.pem` | clave 0600 |
 | Configuración (`appId`, `redirectUrl`, `country`) | `~/.config/sebas-os/enablebanking/config.json` | 0600 |
 | Sesiones y movimientos | `~/.local/share/sebas-os/banking/state.json` | 0600, directorio 0700 |
 
@@ -26,7 +25,9 @@ Ninguna de estas rutas está sincronizada con iCloud. El código se niega a guar
 1. Entra en https://enablebanking.com/cp/applications. Se entra con un enlace por correo.
 2. Registra una aplicación nueva con `Environment = Production`.
 3. Elige darle tu propia clave pública y sube `public.crt`. No uses la opción de generar la clave en el navegador.
-4. En la URL de redirección pon `https://localhost:8790/callback`. Enable Banking rechaza `http://` ("unsupported scheme", comprobado el 27-11-2026). El servicio local sirve https con un certificado propio de localhost (`localhost-key.pem` y `localhost-cert.pem`, junto a la clave). Al volver de Wise, el navegador avisa que el certificado no es de confianza: hay que entrar en Avanzado y continuar a localhost.
+4. En la URL de redirección pon `https://sebastiansalas01.github.io/sebas-os/banking-callback.html`. Es una página estática de GitHub Pages, con certificado válido. Solo acepta `code`, `state` y `error` con un formato estricto, borra la consulta de la barra de direcciones y pasa la respuesta a `http://localhost:8790/callback`, donde el Mac la canjea con su clave privada. El navegador trata `http://localhost` como contexto seguro, así que no aparece ningún aviso. La página no guarda ni envía nada a otro sitio, y el `code` no sirve sin la clave del Mac.
+
+   Comprobado el 27-11-2026: Enable Banking rechaza `http://` ("unsupported scheme"). Con `https://localhost` y un certificado propio, Chrome muestra «La conexión no es segura» porque nadie de confianza firmó ese certificado. Por eso no se usa: no hay que ignorar avisos ni instalar certificados en el llavero.
 5. Copia el `app_id` que devuelve el registro en `appId` del `config.json`.
 6. Pulsa **Activate by linking accounts** y aprueba en Wise el acceso de solo lectura a tus cuentas.
 
@@ -35,7 +36,7 @@ Ninguna de estas rutas está sincronizada con iCloud. El código se niega a guar
 ```bash
 node server/banking/cli.mjs check          # la app responde y está activa
 node server/banking/cli.mjs aspsps GB      # confirma el nombre y país de Wise
-node server/banking/cli.mjs serve          # https://localhost:8790 → Conectar Wise
+node server/banking/cli.mjs serve          # http://localhost:8790 → Conectar Wise
 node server/banking/cli.mjs sync --days 90 # descarga manual
 node server/banking/cli.mjs verify         # tabla EUR/USD/GBP sin importes
 ```
@@ -46,7 +47,7 @@ node server/banking/cli.mjs verify         # tabla EUR/USD/GBP sin importes
 
 ## Pruebas
 
-`tests/banking.test.cjs` cubre:
+`tests/banking.test.cjs` cubre también la página de retorno: que solo deje pasar parámetros válidos, que vaya a un destino fijo y que su CSP cubra el script. Además cubre:
 
 - El JWT: firma RS256 verificada con la clave pública, `kid`, `iss`, `aud` y tope de 24 horas.
 - El bloqueo de pagos.

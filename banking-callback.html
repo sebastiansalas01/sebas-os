@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-c0ijAx36BXmAGuXF5EkWJDUFSwfmBOwoy/zza7nquik='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>SEBAS OS · Wise</title>
+<!-- Retorno de Enable Banking. No guarda ni envía nada: solo pasa code y state al servicio local del Mac (http://localhost:8790), que es quien los canjea con su clave privada. -->
+<style>body{font:16px -apple-system,system-ui,sans-serif;max-width:560px;margin:48px auto;padding:0 20px;color:#111}</style>
+<p id="m">Conectando…</p>
+<script>(function(){var q=new URLSearchParams(location.search),o=new URLSearchParams(),ok=true,rules={code:/^[A-Za-z0-9._~-]{1,1024}$/,state:/^[A-Za-z0-9._~-]{1,256}$/,error:/^[a-z_]{1,64}$/};
+for(var k in rules){var v=q.get(k);if(v===null)continue;if(!rules[k].test(v)){ok=false;break}o.set(k,v)}
+if(!o.get('state')||!(o.get('code')||o.get('error')))ok=false;
+history.replaceState(null,'',location.pathname);
+var m=document.getElementById('m');
+if(!ok){m.textContent='Respuesta no válida. Vuelve a iniciar la conexión desde el Mac.';return}
+m.textContent='Volviendo al servicio de tu Mac…';
+location.replace('http://localhost:8790/callback?'+o.toString())})();</script>
+</html>

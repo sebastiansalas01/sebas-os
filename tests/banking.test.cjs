@@ -125,3 +125,30 @@ test('servidor HTTP: solo localhost, flujo completo por redirecciones y sin dato
     assert.equal((await get('/callback?code=x&state=' + encodeURIComponent('<script>'))).body.includes('<script>'), false);
   } finally { await new Promise(r => server.close(r)); }
 });
+
+test('página de retorno: solo pasa code/state/error válidos a localhost fijo, limpia la URL y su CSP cubre el script', () => {
+  const vm = require('node:vm'), crypto = require('node:crypto');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'banking-callback.html'), 'utf8');
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const hash = crypto.createHash('sha256').update(script).digest('base64');
+  assert.ok(html.includes("script-src 'sha256-" + hash + "'"));
+  assert.ok(html.includes('content="no-referrer"'));
+  const run = search => {
+    const out = {replaced: null, cleaned: null, text: ''};
+    vm.runInNewContext(script, {
+      URLSearchParams,
+      location: {search, pathname: '/sebas-os/banking-callback.html', replace: u => { out.replaced = u; }},
+      history: {replaceState: (a, b, u) => { out.cleaned = u; }},
+      document: {getElementById: () => ({set textContent(v) { out.text = v; }})},
+    });
+    return out;
+  };
+  let r = run('?code=abc-123&state=st_1&extra=x');
+  assert.equal(r.replaced, 'http://localhost:8790/callback?code=abc-123&state=st_1');
+  assert.equal(r.cleaned, '/sebas-os/banking-callback.html');
+  r = run('?error=access_denied&state=st_1');
+  assert.equal(r.replaced, 'http://localhost:8790/callback?state=st_1&error=access_denied');
+  for (const bad of ['?code=a', '?state=s', '?code=a%22><script>&state=s', '?code=a&state=s%2F..%2Fx', '?code=a&state=s&error=Bad Value'])
+    assert.equal(run(bad).replaced, null, bad);
+  assert.equal(run('?code=a').cleaned, '/sebas-os/banking-callback.html');
+});
