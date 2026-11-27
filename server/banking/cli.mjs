@@ -29,7 +29,9 @@ async function config() {
   return {
     appId: env.ENABLEBANKING_APP_ID || file.appId || '',
     keyPath: env.ENABLEBANKING_KEY_PATH || file.keyPath || resolve(CONFIG_DIR, 'private.pem'),
-    redirectUrl: env.ENABLEBANKING_REDIRECT_URL || file.redirectUrl || 'http://localhost:' + port + '/callback',
+    redirectUrl: env.ENABLEBANKING_REDIRECT_URL || file.redirectUrl || 'https://localhost:' + port + '/callback',
+    tlsKey: file.tlsKey || resolve(CONFIG_DIR, 'localhost-key.pem'),
+    tlsCert: file.tlsCert || resolve(CONFIG_DIR, 'localhost-cert.pem'),
     country: (env.ENABLEBANKING_COUNTRY || file.country || 'GB').toUpperCase(),
     statePath: env.ENABLEBANKING_STATE_PATH || file.statePath || DEFAULT_STATE,
     port,
@@ -68,8 +70,10 @@ try {
   } else if (cmd === 'serve') {
     const {c, client, store, mockBank} = await build({mock: flag('--mock')});
     const service = new BankingService({client, store, redirectUrl: c.redirectUrl});
-    const server = createBankingServer({service, port: c.port, country: c.country, mockBank});
-    server.listen(c.port, '127.0.0.1', () => console.log('Servicio bancario local en http://localhost:' + c.port + (mockBank ? ' (datos de prueba)' : '')));
+    const secure = !mockBank && c.redirectUrl.startsWith('https:');
+    const tls = secure ? {key: await loadPrivateKey(c.tlsKey), cert: await readFile(c.tlsCert, 'utf8')} : null;
+    const server = createBankingServer({service, port: c.port, country: c.country, mockBank, tls});
+    server.listen(c.port, '127.0.0.1', () => console.log('Servicio bancario local en ' + (secure ? 'https' : 'http') + '://localhost:' + c.port + (mockBank ? ' (datos de prueba)' : '')));
   } else if (cmd === 'sync') {
     const {client, store, c} = await build({mock: flag('--mock')});
     const report = await new BankingService({client, store, redirectUrl: c.redirectUrl}).sync({days: Number(value('--days', 90))});
