@@ -1,0 +1,120 @@
+/* SEBAS OS · enfoque: Hoy, Hábitos, Comida, Finanzas. Paleta: marino, verde azulado, ámbar. */
+.fo{display:grid;gap:12px;--ink:#182c3e;--muted:#748495}
+.fo .eyebrow{font-size:11px;letter-spacing:.09em;font-weight:800;color:var(--muted)}
+.fo h2{margin:2px 0;font-size:20px;letter-spacing:-.02em;color:var(--ink)}
+.fo h3{margin:2px 0;font-size:17px;color:var(--ink)}
+.fo .muted{color:var(--muted)}.fo-small{font-size:12px}
+.fo .pos{color:#1d8a63}
+html body main .fo .card{margin:0;padding:16px}
+.fo-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+html body .fo button{min-height:0;box-shadow:none;font:inherit}
+.fo-link{border:0;background:none!important;color:#176c7a!important;font-weight:700;padding:6px 0!important;cursor:pointer}
+
+/* Héroe de Hoy */
+.fo-hero{display:flex;align-items:center;gap:12px;padding:18px;border-radius:22px;color:#fff;background:radial-gradient(120% 140% at 0% 0%,#28586c 0%,#163e58 45%,#10283b 100%);box-shadow:0 12px 30px #10283b33}
+.fo-hero-l{flex:1;min-width:0}
+.fo-hello{font-size:13px;opacity:.8;font-weight:600}
+.fo-hero h2{color:#fff;font-size:24px;margin:2px 0 12px}
+.fo-hero .fo-ring{color:#3fd0b8;flex:none}
+.fo-hero .fo-ring text{fill:#fff;font-size:24px;font-weight:800}
+.fo-pills{display:flex;gap:6px;flex-wrap:wrap}
+html body .fo-pills button{display:flex;flex-direction:column;align-items:flex-start;border:0;border-radius:12px;background:#ffffff1f!important;color:#d6e6ee!important;padding:7px 10px!important;font-size:11px;line-height:1.2;cursor:pointer;width:auto}
+.fo-pills b{font-size:16px;color:#fff}
+.fo-ring-v{animation:foRing .9s cubic-bezier(.2,.8,.2,1) both}
+@keyframes foRing{from{stroke-dashoffset:var(--c)}}
+
+/* Ahora toca */
+.fo-now{border-left-color:var(--c)!important}
+.fo-now-row,.fo-habit-h{display:flex;align-items:center;gap:12px;margin-top:6px}
+.fo-emoji{width:46px;height:46px;flex:none;display:grid;place-items:center;border-radius:14px;font-size:24px;background:color-mix(in srgb,var(--c,#176c7a) 14%,#fff)}
+.fo-emoji.sm{width:38px;height:38px;font-size:19px;border-radius:12px}
+.fo-now-meta{display:flex;align-items:baseline;gap:8px;margin:12px 0 6px}
+.fo-time{font-variant-numeric:tabular-nums;font-size:28px;font-weight:800;letter-spacing:-.02em;color:var(--ink)}
+.fo-time.on{color:#176c7a}
+.fo-time.on::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:#e0525c;margin-right:8px;vertical-align:middle;animation:foPulse 1.2s ease-in-out infinite}
+@keyframes foPulse{50%{opacity:.25}}
+.fo-bar{height:8px;border-radius:99px;background:#e4ebef;overflow:hidden}
+.fo-bar i{display:block;height:100%;border-radius:99px;transition:width .6s cubic-bezier(.2,.8,.2,1)}
+.fo-actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.fo-actions.sm{margin-top:8px}
+html body .fo-btn{flex:1;min-width:0;border:1px solid #dce4e9;border-radius:12px;background:#fff!important;color:var(--ink)!important;padding:11px 12px!important;font-weight:700;cursor:pointer;transition:transform .12s}
+html body .fo-btn:active{transform:scale(.97)}
+html body .fo-btn.primary{background:#176c7a!important;border-color:#176c7a;color:#fff!important}
+html body .fo-btn.warn{background:#fff4e3!important;border-color:#e6a23b;color:#9a6512!important}
+html body .fo-btn.ghost{flex:0 0 auto;color:var(--muted)!important}
+.fo-win{background:linear-gradient(135deg,#e9f7f3,#fff)}
+
+/* Comida en Hoy */
+.fo-meal{display:flex;align-items:center;gap:12px;cursor:pointer}
+.fo-meal img{width:72px;height:72px;object-fit:cover;border-radius:14px;flex:none}
+.fo-meal-t{flex:1;min-width:0}.fo-meal-t small{color:var(--muted)}
+html body .fo-check{flex:none;width:44px;height:44px;border-radius:50%;border:2px solid #dce4e9;background:#fff!important;color:#c3ced6!important;font-size:20px;font-weight:900;padding:0!important;cursor:pointer;transition:all .2s}
+html body .fo-check.on,html body .fo-check:active{background:#249887!important;border-color:#249887;color:#fff!important}
+
+/* Dinero en Hoy */
+.fo-money{cursor:pointer}
+.fo-big{display:block;font-size:30px;letter-spacing:-.03em;color:var(--ink);margin:2px 0 10px}
+.fo-money-g{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.fo-money-g span{background:#f3f6f8;border-radius:12px;padding:8px 10px}
+.fo-money-g small{display:block;font-size:11px;color:var(--muted)}.fo-money-g b{font-size:14px}
+
+.fo-ev{display:flex;gap:12px;padding:8px 0;border-top:1px solid #eef2f5}.fo-ev b{color:#176c7a;font-variant-numeric:tabular-nums}
+.fo-daygrid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:10px;text-align:center}
+.fo-daygrid .fo-ring{color:#249887}
+.fo-daygrid small{display:block;font-size:11px;color:var(--muted);font-weight:700}
+.fo-daygrid .now small{color:var(--ink)}
+
+/* Hábitos */
+.fo-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.fo-stats div{background:#fff;border:1px solid #dce4e9;border-radius:16px;padding:12px;text-align:center}
+.fo-stats b{display:block;font-size:22px;letter-spacing:-.02em;color:var(--ink)}
+.fo-stats small{font-size:11.5px;color:var(--muted)}
+.fo-habit{border-left-color:var(--c)!important}
+.fo-habit.ok{background:linear-gradient(135deg,color-mix(in srgb,var(--c) 9%,#fff),#fff)}
+.fo-habit-t{flex:1;min-width:0}.fo-habit-t small{color:var(--muted);font-size:12.5px}
+.fo-streak{font-weight:800;font-size:14px;color:#b9c4cc;background:#f3f6f8;border-radius:99px;padding:5px 10px}
+.fo-streak.on{color:#c2560c;background:#fff1e4}
+.fo-week{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:14px}
+.fo-week span{display:grid;place-items:center;height:28px;border-radius:9px;background:#f0f4f6;font-size:11px;font-weight:800;color:#9aa8b3}
+.fo-week span.part{background:color-mix(in srgb,var(--c) 25%,#fff);color:var(--ink)}
+.fo-week span.ok{background:var(--c);color:#fff}
+.fo-week span.now{outline:2px solid var(--c);outline-offset:1px}
+.fo-blocks{display:grid;gap:10px;margin-top:12px}
+.fo-block{border:1px solid #e4ebef;border-radius:14px;padding:10px 12px}
+.fo-block.ok{background:#eef8f6;border-color:#bfe3dc}.fo-block.run{border-color:#176c7a}
+.fo-block-h{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px}
+.fo-block .fo-time{font-size:18px}
+.fo-heatgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin:10px 0 4px}
+.fo-heatgrid i{aspect-ratio:1;border-radius:6px;background:#249887}
+.fo-heatgrid i.now{outline:2px solid #182c3e;outline-offset:1px}
+
+/* Comida */
+.fo-glasses{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;margin-top:10px}
+html body .fo-glasses button{border:0;background:#f0f4f6!important;border-radius:10px;padding:8px 0!important;font-size:18px;filter:grayscale(1);opacity:.5;cursor:pointer;transition:all .2s}
+html body .fo-glasses button.on{background:#e0f1fb!important;filter:none;opacity:1}
+.fo-mealrow{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid #eef2f5}
+.fo-mealrow:first-of-type{border-top:0}
+.fo-mealrow.ok .fo-mealtxt b{text-decoration:line-through;color:var(--muted)}
+html body .fo-thumb{flex:none;border:0;padding:0!important;background:none!important;width:58px;height:58px;border-radius:12px;overflow:hidden;cursor:pointer}
+.fo-thumb img{width:100%;height:100%;object-fit:cover}
+html body .fo-mealtxt{flex:1;min-width:0;border:0;background:none!important;text-align:left;padding:0!important;cursor:pointer;color:var(--ink)!important}
+.fo-mealtxt small{display:block;font-size:11px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:#176c7a}
+.fo-mealtxt b{display:block;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fo-mealtxt span{font-size:12px;color:var(--muted)}
+.fo-spark{width:100%;height:60px;margin:8px 0}
+.fo-wform{display:flex;align-items:center;gap:8px}
+.fo-wform input{flex:1;min-width:0;border:1px solid #dce4e9;border-radius:12px;padding:11px;font:inherit;font-size:16px}
+.fo-wform .fo-btn{flex:0 0 auto}
+.fo .up{color:#c4424b}.fo .down{color:#1d8a63}
+
+/* Más */
+.fo-list{padding:6px 10px!important}
+html body .fo-row{display:flex;align-items:center;gap:12px;width:100%;border:0;background:none!important;padding:12px 4px!important;text-align:left;color:var(--ink)!important;cursor:pointer;border-bottom:1px solid #eef2f5}
+html body .fo-row:last-child{border-bottom:0}
+.fo-row span:not(.fo-emoji){flex:1}.fo-row b{display:block}.fo-row small{color:var(--muted);font-size:12.5px}.fo-row i{font-style:normal;color:#b9c4cc;font-size:22px}
+
+@media (prefers-reduced-motion:reduce){.fo-ring-v,.fo-time.on::before{animation:none}.fo-bar i{transition:none}}
+html body .fo-btn{white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.fo-pills{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+html body .fo-pills button{padding:6px 8px!important}
+.fo-pills b{font-size:15px}

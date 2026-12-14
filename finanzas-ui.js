@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   const F = globalThis.SebasFinanzas;
-  const K = {key: 'sebasFinanzasKeyV1', url: 'sebasFinanzasUrlV1', cache: 'sebasFinanzasCacheV1', ui: 'sebasFinanzasUiV1', fix: 'sebasFinanzasFixV1'};
+  const K = {key: 'sebasFinanzasKeyV1', url: 'sebasFinanzasUrlV1', cache: 'sebasFinanzasCacheV1', ui: 'sebasFinanzasUiV1', fix: 'sebasFinanzasFixV1', budget: 'sebasFinanzasBudgetV1'};
   const DEFAULT_URL = 'https://sebas-os-finanzas.inessevilla.workers.dev';
   const get = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
   const put = (k, v) => localStorage.setItem(k, JSON.stringify(v));
@@ -14,7 +14,7 @@
   const monthName = m => m ? MESES[Number(m.slice(5, 7)) - 1] + ' ' + m.slice(0, 4) : 'Todo';
   const dayName = d => new Date(d + 'T12:00:00').toLocaleDateString('es-ES', {weekday: 'short', day: 'numeric', month: 'short'});
 
-  const S = {data: get(K.cache, null), loading: false, error: '', ui: Object.assign({month: '', scope: 'todo', cat: '', open: null, learn: true, q: ''}, get(K.ui, {}))};
+  const S = {data: get(K.cache, null), loading: false, error: '', ui: Object.assign({month: '', scope: 'todo', cat: '', open: null, learn: true, q: '', tab: 'mov', kind: '', more: 0, editing: ''}, get(K.ui, {}))};
 
   // Correcciones hechas aquí que el Mac todavía no ha aprendido: se aplican encima del libro.
   function rows() {
@@ -42,7 +42,7 @@
     S.loading = false; render();
   }
 
-  function saveUi() { put(K.ui, {month: S.ui.month, scope: S.ui.scope, learn: S.ui.learn}); }
+  function saveUi() { put(K.ui, {month: S.ui.month, scope: S.ui.scope, learn: S.ui.learn, tab: S.ui.tab}); }
 
   function donut(cats, total) {
     if (!total) return '';
@@ -67,71 +67,159 @@
       ${S.error ? `<p class="fz-err">${esc(S.error)}</p>` : ''}</section>`;
   }
 
-  function screen() {
-    if (!get(K.key, '')) return linkScreen();
-    const all = rows();
-    if (!all.length) return `<section class="card"><span class="eyebrow">FINANZAS</span><h2>${S.loading ? 'Cargando…' : 'Sin movimientos todavía'}</h2>${S.error ? `<p class="fz-err">${esc(S.error)}</p>` : ''}<div class="actions"><button onclick="SebasFinanzasUI.reload()">Reintentar</button><button onclick="SebasFinanzasUI.unlink()">Desvincular</button></div></section>`;
-    const months = F.months(all);
-    if (!S.ui.month || (S.ui.month !== 'todo' && !months.includes(S.ui.month))) S.ui.month = months[0];
-    const m = S.ui.month === 'todo' ? '' : S.ui.month;
+  // Color estable por categoría (círculos de icono, como Fintonic).
+  const catColor = id => { const i = F.CATEGORIES.findIndex(c => c.id === id); return PALETTE[(i < 0 ? 0 : i) % PALETTE.length]; };
+  const ico = cat => `<span class="fz-ico" style="--c:${catColor(cat)}">${F.BY_ID[cat]?.icon || '•'}</span>`;
+  const monthsBack = (m, n) => { const out = []; let [y, mo] = m.split('-').map(Number); for (let i = 0; i < n; i++) { mo--; if (!mo) { mo = 12; y--; } out.push(y + '-' + String(mo).padStart(2, '0')); } return out; };
+  const curMonth = () => new Date().toISOString().slice(0, 7);
+  const budgets = () => get(K.budget, {});
+
+  // Las comisiones de Wise se muestran dentro de su pago, no como líneas sueltas.
+  function fold(list, all) {
+    const fees = {};
+    for (const r of all) if (r.parent) fees[r.parent] = (fees[r.parent] || 0) + (r.eur || 0);
+    const refs = new Set(all.map(r => r.ref).filter(Boolean));
+    return list.filter(r => !(r.parent && refs.has(r.parent))).map(r => fees[r.ref] ? {...r, fee: Math.round(fees[r.ref] * 100) / 100} : r);
+  }
+
+  function scopedRows(all) {
     const scope = S.ui.scope;
-    const scoped = all.filter(r => scope === 'todo' || r.group === scope || (scope === 'klimb' && r.cat === 'ingresos.klimb') || (scope === 'personal' && r.group === 'ingresos' && r.cat !== 'ingresos.klimb'));
+    return all.filter(r => scope === 'todo' || r.group === scope || (scope === 'klimb' && r.cat === 'ingresos.klimb') || (scope === 'personal' && r.group === 'ingresos' && r.cat !== 'ingresos.klimb'));
+  }
+
+  // Media de gasto por categoría de los 3 meses anteriores al mes dado.
+  function averages(scoped, m) {
+    const prev = monthsBack(m || curMonth(), 3), out = {};
+    for (const pm of prev) for (const c of F.summary(scoped, pm).cats) if (c.total < 0) out[c.cat] = (out[c.cat] || 0) - c.total / 3;
+    return out;
+  }
+
+  // Pagos que se repiten: mismo comercio con gasto en al menos 3 de los últimos 4 meses.
+  function recurring(scoped) {
+    const ms = [curMonth(), ...monthsBack(curMonth(), 3)], seen = {};
+    for (const r of scoped) {
+      if (r.eur == null || r.eur >= 0 || r.parent || r.merchant === 'Comisión Wise' || r.group === 'interno' || r.cat === 'personal.personas') continue;
+      const mo = r.date.slice(0, 7); if (!ms.includes(mo)) continue;
+      const x = seen[r.key] ||= {key: r.key, merchant: r.merchant, cat: r.cat, months: new Set(), total: 0, last: r.date};
+      x.months.add(mo); x.total += -r.eur; if (r.date > x.last) x.last = r.date;
+    }
+    return Object.values(seen).filter(x => x.months.size >= 3).map(x => ({...x, avg: x.total / x.months.size})).sort((a, b) => b.avg - a.avg);
+  }
+
+  function header(all, scoped, m, months) {
+    const s = F.summary(scoped, m);
+    const mi = months.indexOf(m), prev = months[mi + 1], next = mi > 0 ? months[mi - 1] : '';
+    const accts = (S.data?.accounts || []).filter(a => a.eur != null);
+    const total = accts.reduce((n, a) => n + a.eur, 0);
+    const isNow = m === curMonth();
+    const day = new Date().getDate(), dim = new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate();
+    const forecast = isNow && day > 3 ? s.spend / day * dim : null;
+    return `
+      ${accts.length && S.ui.scope === 'todo' ? `<section class="card fz-balance"><span class="eyebrow">SALDO EN WISE</span><div class="fz-bal">${eur(total)}</div>
+        <div class="fz-accts">${Object.entries(accts.reduce((o, a) => (o[a.currency] = (o[a.currency] || 0) + a.balance, o), {})).map(([c, v]) => `<span>${v.toLocaleString('es-ES', {minimumFractionDigits: 2, maximumFractionDigits: 2})} ${c}</span>`).join('')}</div>
+        <p class="fz-small muted">Saldo de ${accts.length} cuentas a ${new Date(accts.map(a => a.at).filter(Boolean).sort().pop() || Date.now()).toLocaleString('es-ES', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'})} · en euros al cambio del día</p></section>` : ''}
+      <div class="fz-top">
+        <button class="fz-arrow" ${prev ? `onclick="SebasFinanzasUI.month('${prev}')"` : 'disabled'} aria-label="Mes anterior">‹</button>
+        <span class="fz-month">${monthName(m)}</span>
+        <button class="fz-arrow" ${next ? `onclick="SebasFinanzasUI.month('${next}')"` : 'disabled'} aria-label="Mes siguiente">›</button>
+      </div>
+      <div class="fz-seg" role="tablist">${[['todo', 'Todo'], ['personal', 'Personal'], ['klimb', 'KLIMB']].map(([k, n]) => `<button role="tab" aria-selected="${S.ui.scope === k}" onclick="SebasFinanzasUI.scope('${k}')">${n}</button>`).join('')}</div>
+      <section class="card fz-hero">
+        <span class="eyebrow">${S.ui.scope === 'klimb' ? 'RESULTADO KLIMB' : 'BALANCE DEL MES'}</span>
+        <div class="fz-net ${s.net < 0 ? 'neg' : 'pos'}">${eur(s.net, true)}</div>
+        <div class="fz-io">
+          <div><small>Ingresos</small><b>${eur(s.income)}</b></div>
+          <div><small>Gastos</small><b>${eur(-s.spend)}</b></div>
+        </div>
+        ${forecast ? `<p class="fz-delta">A este ritmo, este mes gastarás unos ${eur(forecast).replace(',00', '')}</p>` : ''}
+        ${S.ui.scope === 'todo' ? `<div class="fz-split"><span style="--c:${F.GROUPS.personal.color}">Personal ${eur(F.summary(all, m).groups.personal || 0)}</span><span style="--c:${F.GROUPS.klimb.color}">KLIMB ${eur(F.summary(all, m).groups.klimb || 0)}</span></div>` : ''}
+      </section>
+      <div class="fz-tabs" role="tablist">${[['mov', 'Movimientos'], ['ana', 'Análisis'], ['pre', 'Presupuestos']].map(([k, n]) => `<button role="tab" aria-selected="${S.ui.tab === k}" onclick="SebasFinanzasUI.tab('${k}')">${n}</button>`).join('')}</div>`;
+  }
+
+  function movesTab(all, scoped, m) {
+    let list = fold(scoped.filter(r => r.date.startsWith(m)), all);
+    const review = list.filter(r => r.source === 'sin regla' || r.cat.endsWith('.otros')).length;
+    if (S.ui.kind === 'out') list = list.filter(r => r.amount < 0);
+    if (S.ui.kind === 'in') list = list.filter(r => r.amount > 0);
+    if (S.ui.kind === 'rev') list = list.filter(r => r.source === 'sin regla' || r.cat.endsWith('.otros'));
+    if (S.ui.cat) list = list.filter(r => r.cat === S.ui.cat);
+    if (S.ui.q) { const q = S.ui.q.toLowerCase(); list = list.filter(r => r.merchant.toLowerCase().includes(q) || (F.BY_ID[r.cat]?.name || '').toLowerCase().includes(q)); }
+    const shown = list.slice(0, S.ui.more || 120);
+    const byDay = {};
+    for (const r of shown) (byDay[r.date] ||= []).push(r);
+    const chip = (k, n) => `<button class="fz-chip ${S.ui.kind === k ? 'on' : ''}" onclick="SebasFinanzasUI.kind('${k}')">${n}</button>`;
+    return `<section class="card fz-moves">
+      <input class="fz-search" type="search" placeholder="Buscar comercio o categoría" value="${esc(S.ui.q)}" oninput="SebasFinanzasUI.search(this.value)" aria-label="Buscar">
+      <div class="fz-chips">${chip('', 'Todos')}${chip('out', 'Gastos')}${chip('in', 'Ingresos')}${review ? chip('rev', '¿Revisar? ' + review) : ''}${S.ui.cat ? `<button class="fz-chip on" onclick="SebasFinanzasUI.cat('')">${esc(F.BY_ID[S.ui.cat]?.name)} ✕</button>` : ''}</div>
+      ${Object.entries(byDay).map(([d, rs]) => `<div class="fz-day"><span>${dayName(d)}</span><span>${eur(rs.reduce((n, r) => n + (r.eur || 0) + (r.fee || 0), 0), true)}</span></div>` + rs.map(r => `<div class="fz-mov" role="button" tabindex="0" onclick="SebasFinanzasUI.open('${esc(r.id)}')">
+        ${ico(r.cat)}
+        <span class="fz-mn"><b>${esc(r.merchant)}</b><button class="fz-catchip" onclick="event.stopPropagation();SebasFinanzasUI.open('${esc(r.id)}')">${esc(F.BY_ID[r.cat].name)}${r.group === 'klimb' ? ' · KLIMB' : ''} ▾</button>${r.pending ? '<small>pendiente</small>' : ''}</span>
+        <span class="fz-amt ${r.amount >= 0 ? 'pos' : ''}">${eur(r.eur ?? r.amount, true)}${r.currency !== 'EUR' ? `<small>${r.amount.toLocaleString('es-ES')} ${r.currency}</small>` : ''}${r.fee ? `<small>comisión ${eur(r.fee)}</small>` : ''}</span></div>`).join('')).join('') || '<p class="muted">Nada que mostrar.</p>'}
+      ${list.length > shown.length ? `<button class="fz-more" onclick="SebasFinanzasUI.more()">Ver ${Math.min(120, list.length - shown.length)} más</button>` : ''}
+    </section>`;
+  }
+
+  function analysisTab(all, scoped, m, months) {
     const s = F.summary(scoped, m);
     const spendCats = s.cats.filter(c => c.total < 0);
     const incomeCats = s.cats.filter(c => c.total > 0).sort((a, b) => b.total - a.total);
-    const mi = months.indexOf(m);
-    const prev = months[mi + 1], next = mi > 0 ? months[mi - 1] : '';
-    const prevSum = prev ? F.summary(scoped, prev) : null;
-    const delta = prevSum && prevSum.spend ? Math.round((s.spend - prevSum.spend) / prevSum.spend * 100) : null;
-    const allGroups = F.summary(all, m).groups;
-
-    let list = scoped.filter(r => (!m || r.date.startsWith(m)));
-    if (S.ui.cat) list = list.filter(r => r.cat === S.ui.cat);
-    if (S.ui.q) { const q = S.ui.q.toLowerCase(); list = list.filter(r => r.merchant.toLowerCase().includes(q)); }
-    const byDay = {};
-    for (const r of list.slice(0, 400)) (byDay[r.date] ||= []).push(r);
-
-    const updated = S.data?.generated ? new Date(S.data.generated).toLocaleString('es-ES', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}) : '—';
-    return `<div class="fz">
-      <div class="fz-top">
-        <button class="fz-arrow" ${prev ? `onclick="SebasFinanzasUI.month('${prev}')"` : 'disabled'} aria-label="Mes anterior">‹</button>
-        <button class="fz-month" onclick="SebasFinanzasUI.month('${m ? 'todo' : months[0]}')">${monthName(m)}</button>
-        <button class="fz-arrow" ${next ? `onclick="SebasFinanzasUI.month('${next}')"` : 'disabled'} aria-label="Mes siguiente">›</button>
-      </div>
-      <div class="fz-seg" role="tablist">${[['todo', 'Todo'], ['personal', 'Personal'], ['klimb', 'KLIMB']].map(([k, n]) => `<button role="tab" aria-selected="${scope === k}" onclick="SebasFinanzasUI.scope('${k}')">${n}</button>`).join('')}</div>
-
-      <section class="card fz-hero">
-        <span class="eyebrow">${scope === 'klimb' ? 'RESULTADO KLIMB' : 'TE QUEDA ESTE MES'}</span>
-        <div class="fz-net ${s.net < 0 ? 'neg' : 'pos'}">${eur(s.net, true)}</div>
-        <div class="fz-io">
-          <div><small>Entra</small><b class="pos">${eur(s.income)}</b></div>
-          <div><small>Sale</small><b class="neg">${eur(-s.spend)}</b></div>
-        </div>
-        ${delta != null ? `<p class="fz-delta">${delta > 0 ? '▲' : '▼'} Gastas un ${Math.abs(delta)} % ${delta > 0 ? 'más' : 'menos'} que en ${MESES[Number(prev.slice(5, 7)) - 1]}</p>` : ''}
-        ${scope === 'todo' ? `<div class="fz-split"><span style="--c:${F.GROUPS.personal.color}">Personal ${eur(allGroups.personal || 0)}</span><span style="--c:${F.GROUPS.klimb.color}">KLIMB ${eur(allGroups.klimb || 0)}</span></div>` : ''}
-      </section>
-
-      <section class="card fz-cats">
-        <div class="fz-head"><h2>¿En qué se va?</h2>${S.ui.cat ? `<button class="fz-chip on" onclick="SebasFinanzasUI.cat('')">${esc(F.BY_ID[S.ui.cat]?.name)} ✕</button>` : ''}</div>
+    const avg = averages(scoped, m);
+    const trend = [m, ...monthsBack(m, 5)].reverse().map(x => ({m: x, ...F.summary(scoped, x)}));
+    const top = Math.max(1, ...trend.map(t => Math.max(t.income, t.spend)));
+    const merchants = s.merchants.filter(x => x.total < 0 && !x.cat.startsWith('interno') && x.merchant !== 'Comisión Wise').slice(0, 8);
+    return `<section class="card fz-cats">
+        <h2>¿En qué se va?</h2><p class="muted fz-small">▲▼ comparado con tu media de los 3 meses anteriores</p>
         <div class="fz-chart">${donut(spendCats, s.spend)}
-          <div class="fz-catlist">${spendCats.map((c, i) => `<button class="fz-cat ${S.ui.cat === c.cat ? 'on' : ''}" onclick="SebasFinanzasUI.cat('${c.cat}')">
-            <span class="fz-dot" style="background:${PALETTE[i % PALETTE.length]}"></span><span class="fz-ico">${c.icon}</span>
-            <span class="fz-cn">${esc(c.name)}<small>${c.n} mov. · ${s.spend ? Math.round(-c.total / s.spend * 100) : 0} %</small></span>
-            <b>${eur(c.total)}</b></button>`).join('') || '<p class="muted">Sin gastos en este periodo.</p>'}</div>
+          <div class="fz-catlist">${spendCats.map((c, i) => { const a = avg[c.cat], d = a ? Math.round((-c.total - a) / a * 100) : null; return `<button class="fz-cat" onclick="SebasFinanzasUI.filter('${c.cat}')">
+            <span class="fz-dot" style="background:${PALETTE[i % PALETTE.length]}"></span>${ico(c.cat)}
+            <span class="fz-cn">${esc(c.name)}<small>${c.n} mov. · ${s.spend ? Math.round(-c.total / s.spend * 100) : 0} %${d != null && Math.abs(d) >= 10 ? ` · <i class="${d > 0 ? 'up' : 'down'}">${d > 0 ? '▲' : '▼'}${Math.abs(d)} %</i>` : ''}</small></span>
+            <b>${eur(c.total)}</b></button>`; }).join('') || '<p class="muted">Sin gastos en este periodo.</p>'}</div>
         </div>
       </section>
-
-      ${incomeCats.length ? `<section class="card fz-cats"><h2>De dónde entra</h2><div class="fz-catlist">${incomeCats.map(c => `<button class="fz-cat ${S.ui.cat === c.cat ? 'on' : ''}" onclick="SebasFinanzasUI.cat('${c.cat}')"><span class="fz-ico">${c.icon}</span><span class="fz-cn">${esc(c.name)}<small>${c.n} mov.</small></span><b class="pos">${eur(c.total, true)}</b></button>`).join('')}</div></section>` : ''}
-
-      <section class="card fz-moves">
-        <div class="fz-head"><h2>Movimientos</h2><input class="fz-search" type="search" placeholder="Buscar comercio" value="${esc(S.ui.q)}" oninput="SebasFinanzasUI.search(this.value)" aria-label="Buscar comercio"></div>
-        ${Object.entries(byDay).map(([d, rs]) => `<div class="fz-day">${dayName(d)}</div>` + rs.map(r => `<button class="fz-mov" onclick="SebasFinanzasUI.open('${esc(r.id)}')">
-          <span class="fz-ico">${F.BY_ID[r.cat].icon}</span>
-          <span class="fz-mn">${esc(r.merchant)}<small>${esc(F.BY_ID[r.cat].name)}${r.group === 'klimb' ? ' · KLIMB' : ''}${r.source === 'sin regla' ? ' · ¿revisar?' : ''}${r.pending ? ' · pendiente' : ''}</small></span>
-          <span class="fz-amt ${r.amount >= 0 ? 'pos' : ''}">${eur(r.eur ?? r.amount, true)}${r.currency !== 'EUR' ? `<small>${r.amount.toLocaleString('es-ES')} ${r.currency}</small>` : ''}</span></button>`).join('')).join('') || '<p class="muted">Nada que mostrar.</p>'}
+      <section class="card fz-trend"><h2>Últimos 6 meses</h2>
+        <div class="fz-bars">${trend.map(t => `<button class="fz-barcol ${t.m === m ? 'on' : ''}" onclick="SebasFinanzasUI.month('${t.m}')" aria-label="${monthName(t.m)}"><span class="fz-barpair"><i class="in" style="height:${(t.income / top * 100).toFixed(1)}%"></i><i class="out" style="height:${(t.spend / top * 100).toFixed(1)}%"></i></span><small>${MESES[+t.m.slice(5, 7) - 1].slice(0, 3)}</small></button>`).join('')}</div>
+        <div class="fz-legend"><span class="in">Ingresos</span><span class="out">Gastos</span></div>
       </section>
+      ${merchants.length ? `<section class="card fz-cats"><h2>Dónde más gastas</h2><div class="fz-catlist">${merchants.map(x => `<button class="fz-cat" onclick="SebasFinanzasUI.searchFor('${esc(x.merchant).replace(/'/g, '&#39;')}')">${ico(x.cat)}<span class="fz-cn">${esc(x.merchant)}<small>${x.n} pagos · ${esc(F.BY_ID[x.cat]?.name)}</small></span><b>${eur(x.total)}</b></button>`).join('')}</div></section>` : ''}
+      ${incomeCats.length ? `<section class="card fz-cats"><h2>De dónde entra</h2><div class="fz-catlist">${incomeCats.map(c => `<button class="fz-cat" onclick="SebasFinanzasUI.filter('${c.cat}')">${ico(c.cat)}<span class="fz-cn">${esc(c.name)}<small>${c.n} mov.</small></span><b class="pos">${eur(c.total, true)}</b></button>`).join('')}</div></section>` : ''}`;
+  }
 
-      <p class="fz-foot muted">Wise · solo lectura · categorizado el ${updated}${S.loading ? ' · actualizando…' : ''}${S.error ? ' · ' + esc(S.error) : ''}
+  function budgetTab(all, scoped, m) {
+    const s = F.summary(scoped, m), avg = averages(scoped, m), own = budgets();
+    const spent = Object.fromEntries(s.cats.filter(c => c.total < 0).map(c => [c.cat, -c.total]));
+    const cats = F.CATEGORIES.filter(c => (c.group === 'personal' || c.group === 'klimb') && (S.ui.scope === 'todo' || c.group === S.ui.scope) && (own[c.id] || avg[c.id] > 1 || spent[c.id]));
+    const rowsB = cats.map(c => ({c, spent: spent[c.id] || 0, limit: own[c.id] || Math.ceil((avg[c.id] || 0) / 10) * 10, mine: !!own[c.id]})).filter(x => x.limit > 0 || x.spent > 0).sort((a, b) => b.spent / (b.limit || 1) - a.spent / (a.limit || 1));
+    const totLimit = rowsB.reduce((n, x) => n + x.limit, 0), totSpent = rowsB.reduce((n, x) => n + x.spent, 0);
+    const rec = recurring(scoped);
+    const bar = (sp, lim) => { const p = lim ? sp / lim : 1; return `<div class="fz-prog ${p > 1 ? 'over' : p > .8 ? 'warn' : ''}"><i style="width:${Math.min(100, p * 100).toFixed(1)}%"></i></div>`; };
+    return `<section class="card fz-budget">
+        <div class="fz-head"><h2>Presupuesto del mes</h2></div>
+        <p class="muted fz-small">Por defecto, tu media de los 3 meses anteriores. Toca una categoría para fijar tu límite.</p>
+        <div class="fz-btotal"><b>${eur(totSpent)}</b><span>de ${eur(totLimit)}</span></div>${bar(totSpent, totLimit)}
+        ${rowsB.map(x => `<div class="fz-brow">
+          <button class="fz-bhead" onclick="SebasFinanzasUI.editBudget('${x.c.id}')">${ico(x.c.id)}<span class="fz-cn">${esc(x.c.name)}<small>${x.c.group === 'klimb' ? 'KLIMB · ' : ''}${x.mine ? 'tu límite' : 'tu media'}</small></span><b>${eur(x.spent).replace(',00', '')} <small>/ ${eur(x.limit).replace(',00', '')}</small></b></button>
+          ${bar(x.spent, x.limit)}
+          ${S.ui.editing === x.c.id ? `<div class="fz-bedit"><input id="fz-blimit" type="number" inputmode="decimal" min="0" step="10" value="${x.limit}" aria-label="Límite en euros"><button class="primary" onclick="SebasFinanzasUI.saveBudget('${x.c.id}')">Guardar</button>${x.mine ? `<button onclick="SebasFinanzasUI.saveBudget('${x.c.id}',true)">Usar media</button>` : ''}</div>` : ''}
+        </div>`).join('') || '<p class="muted">Aún no hay gastos para calcular presupuestos.</p>'}
+      </section>
+      <section class="card fz-cats"><h2>Pagos fijos y suscripciones</h2>
+        ${rec.length ? `<p class="muted fz-small">Se repiten casi todos los meses: unos ${eur(rec.reduce((n, x) => n + x.avg, 0)).replace(',00', '')} al mes · ${eur(rec.reduce((n, x) => n + x.avg, 0) * 12).replace(',00', '')} al año.</p>
+        <div class="fz-catlist">${rec.map(x => `<button class="fz-cat" onclick="SebasFinanzasUI.searchFor('${esc(x.merchant).replace(/'/g, '&#39;')}')">${ico(x.cat)}<span class="fz-cn">${esc(x.merchant)}<small>${esc(F.BY_ID[x.cat]?.name)} · ${x.months.size} meses</small></span><b>${eur(-x.avg)}<small>/mes</small></b></button>`).join('')}</div>` : '<p class="muted">Todavía no hay pagos que se repitan cada mes.</p>'}
+      </section>`;
+  }
+
+  function screen() {
+    if (!get(K.key, '')) return linkScreen();
+    const all = rows();
+    if (!all.length) return `<section class="card"><span class="eyebrow">FINANZAS</span><h2>${S.loading ? 'Cargando tus movimientos…' : 'Sin movimientos todavía'}</h2>${S.error ? `<p class="fz-err">${esc(S.error)}</p>` : ''}<div class="actions"><button onclick="SebasFinanzasUI.reload()">Reintentar</button><button onclick="SebasFinanzasUI.unlink()">Desvincular</button></div></section>`;
+    const months = F.months(all);
+    if (!S.ui.month || !months.includes(S.ui.month)) S.ui.month = months[0];
+    const m = S.ui.month, scoped = scopedRows(all);
+    const updated = S.data?.generated ? new Date(S.data.generated).toLocaleString('es-ES', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}) : '—';
+    const body = S.ui.tab === 'ana' ? analysisTab(all, scoped, m, months) : S.ui.tab === 'pre' ? budgetTab(all, scoped, m) : movesTab(all, scoped, m);
+    return `<div class="fz">${header(all, scoped, m, months)}${body}
+      <p class="fz-foot muted">Wise · solo lectura · actualizado el ${updated}${S.loading ? ' · actualizando…' : ''}${S.error ? ' · ' + esc(S.error) : ''}
         · <button class="fz-linkbtn" onclick="SebasFinanzasUI.reload()">Actualizar</button> · <button class="fz-linkbtn" onclick="SebasFinanzasUI.unlink()">Desvincular</button></p>
       ${S.ui.open ? sheet(all.find(r => r.id === S.ui.open)) : ''}
     </div>`;
@@ -147,6 +235,7 @@
       <h2>${esc(r.merchant)}</h2>
       <p class="muted">${dayName(r.date)} · ${eur(r.eur ?? r.amount, true)}${r.currency !== 'EUR' ? ' · ' + r.amount + ' ' + r.currency : ''} · ahora: ${esc(F.BY_ID[r.cat].name)}</p>
       <label class="fz-learn"><input type="checkbox" ${S.ui.learn ? 'checked' : ''} onchange="SebasFinanzasUI.learn(this.checked)"> Aplicar a todos los de este comercio (${same}) y recordarlo</label>
+      <button class="fz-linkbtn fz-all" onclick="SebasFinanzasUI.searchFor('${esc(r.merchant).replace(/'/g, '&#39;')}')">Ver todos los movimientos de este comercio</button>
       ${groups.map(g => `<div class="fz-gname">${F.GROUPS[g].name}</div><div class="fz-grid">${F.CATEGORIES.filter(c => c.group === g).map(c => `<button class="${c.id === r.cat ? 'on' : ''}" onclick="SebasFinanzasUI.set('${esc(r.id)}','${c.id}')"><span>${c.icon}</span>${esc(c.name)}</button>`).join('')}</div>`).join('')}
     </div>`;
   }
@@ -185,9 +274,16 @@
     },
     unlink() { if (!confirmUnlink()) return; localStorage.removeItem(K.key); localStorage.removeItem(K.cache); S.data = null; render(); },
     reload() { load(true); for (const f of get(K.fix, []).filter(x => !x.sent)) sendFix(f); },
-    month(m) { S.ui.month = m; S.ui.cat = ''; saveUi(); render(); },
-    scope(s) { S.ui.scope = s; S.ui.cat = ''; saveUi(); render(); },
-    cat(c) { S.ui.cat = S.ui.cat === c ? '' : c; render(); document.querySelector('.fz-moves')?.scrollIntoView({behavior: 'smooth', block: 'start'}); },
+    month(m) { S.ui.month = m; S.ui.cat = ''; S.ui.more = 0; saveUi(); render(); },
+    scope(s) { S.ui.scope = s; S.ui.cat = ''; S.ui.more = 0; saveUi(); render(); },
+    tab(t) { S.ui.tab = t; S.ui.editing = ''; saveUi(); render(); },
+    kind(k) { S.ui.kind = k; S.ui.more = 0; render(); },
+    more() { S.ui.more = (S.ui.more || 120) + 120; render(); },
+    cat(c) { S.ui.cat = S.ui.cat === c ? '' : c; render(); },
+    filter(c) { S.ui.cat = c; S.ui.tab = 'mov'; S.ui.kind = ''; S.ui.more = 0; render(); globalThis.scrollTo?.({top: 0, behavior: 'smooth'}); },
+    searchFor(q) { S.ui.q = q; S.ui.tab = 'mov'; S.ui.cat = ''; S.ui.kind = ''; S.ui.open = null; S.ui.more = 0; render(); },
+    editBudget(c) { S.ui.editing = S.ui.editing === c ? '' : c; render(); document.getElementById('fz-blimit')?.focus(); },
+    saveBudget(c, reset) { const b = budgets(), v = Number(document.getElementById('fz-blimit')?.value); if (reset || !(v > 0)) delete b[c]; else b[c] = Math.round(v); put(K.budget, b); S.ui.editing = ''; render(); },
     search(q) { S.ui.q = q; clearTimeout(this._t); this._t = setTimeout(() => { render(); const i = document.querySelector('.fz-search'); if (i) { i.focus(); i.setSelectionRange(q.length, q.length); } }, 250); },
     open(id) { S.ui.open = id; render(); },
     close() { S.ui.open = null; render(); },

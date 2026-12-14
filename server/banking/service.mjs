@@ -59,6 +59,13 @@ export class BankingService {
     for (const uid of Object.keys(state.accounts)) {
       const list = await this.client.transactions(uid, {dateFrom});
       state.transactions[uid] = mergeTransactions(state.transactions[uid], list);
+      // Saldo (solo lectura). Si el banco no lo da, se conserva el último conocido.
+      try {
+        const bal = typeof this.client.balances === 'function' ? await this.client.balances(uid) : [];
+        const pick = ['CLAV', 'ITAV', 'XPCD', 'ITBD', 'CLBD'].map(t => bal.find(b => b.balance_type === t)).find(Boolean) || bal[0];
+        const amt = Number(pick?.balance_amount?.amount);
+        if (pick && Number.isFinite(amt)) (state.balances ||= {})[uid] = {amount: amt, currency: pick.balance_amount.currency, at: this.clock()};
+      } catch { /* saldo no disponible */ }
     }
     state.lastSync = this.clock();
     await this.store.save(state);

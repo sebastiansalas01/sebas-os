@@ -73,7 +73,12 @@ export async function build({statePath = DEFAULT_STATE, fetcher = fetch} = {}) {
   const rows = F.ledger(state.transactions, {learned, overrides, rates: r, accounts: state.accounts});
   const out = {
     version: 1, generated: new Date().toISOString(), lastSync: state.lastSync || null,
-    accounts: Object.values(state.accounts || {}).map(a => ({currency: a.currency, product: a.product || ''})),
+    accounts: Object.entries(state.accounts || {}).map(([uid, a]) => {
+      const b = state.balances?.[uid];
+      const today = new Date().toISOString().slice(0, 10);
+      return {currency: a.currency, product: a.product || '', balance: b ? b.amount : null,
+        eur: b ? (F.toEur(b.amount, b.currency, today, r) ?? null) : null, at: b ? new Date(b.at).toISOString() : null};
+    }),
     learnedCount: Object.keys(learned).length,
     rows,
   };
