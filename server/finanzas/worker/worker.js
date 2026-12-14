@@ -1,0 +1,74 @@
+// SEBAS OS · Finanzas privado (Cloudflare Worker + KV).
+// Dos claves: MAC_KEY (el Mac sube el libro y recoge correcciones) y APP_KEY (el móvil lee y corrige).
+// No guarda nada más que el libro ya categorizado y las correcciones pendientes.
+const ORIGINS = ['https://sebastiansalas01.github.io', 'http://localhost:8080', 'http://127.0.0.1:8080'];
+
+function cors(req) {
+  const o = req.headers.get('Origin') || '';
+  return ORIGINS.includes(o) ? {'Access-Control-Allow-Origin': o, 'Vary': 'Origin', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, PUT, POST, DELETE, OPTIONS', 'Access-Control-Max-Age': '600'} : {};
+}
+
+function json(req, status, body) {
+  return new Response(JSON.stringify(body), {status, headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...cors(req)}});
+}
+
+async function same(a, b) {
+  if (!a || !b) return false;
+  const enc = new TextEncoder();
+  const [x, y] = await Promise.all([crypto.subtle.digest('SHA-256', enc.encode(a)), crypto.subtle.digest('SHA-256', enc.encode(b))]);
+  return crypto.subtle.timingSafeEqual ? crypto.subtle.timingSafeEqual(x, y) : new Uint8Array(x).every((v, i) => v === new Uint8Array(y)[i]);
+}
+
+async function who(req, env) {
+  const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+  if (await same(token, env.MAC_KEY)) return 'mac';
+  if (await same(token, env.APP_KEY)) return 'app';
+  return null;
+}
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    if (req.method === 'OPTIONS') return new Response(null, {status: 204, headers: cors(req)});
+    if (!url.pathname.startsWith('/api/finanzas')) return json(req, 404, {error: 'no encontrado'});
+    const role = await who(req, env);
+    if (!role) return json(req, 401, {error: 'clave no válida'});
+
+    if (url.pathname === '/api/finanzas' && req.method === 'GET') {
+      const ledger = await env.DATOS.get('ledger');
+      const pending = JSON.parse(await env.DATOS.get('correcciones') || '[]');
+      return new Response(ledger || '{"rows":[]}', {headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Pending': String(pending.length), ...cors(req)}});
+    }
+    if (url.pathname === '/api/finanzas' && req.method === 'PUT') {
+      if (role !== 'mac') return json(req, 403, {error: 'solo el Mac sube el libro'});
+      const body = await req.text();
+      if (body.length > 20_000_000) return json(req, 413, {error: 'demasiado grande'});
+      const data = JSON.parse(body);
+      if (!Array.isArray(data.rows)) return json(req, 400, {error: 'formato'});
+      await env.DATOS.put('ledger', body);
+      return json(req, 200, {ok: true, rows: data.rows.length});
+    }
+    if (url.pathname === '/api/finanzas/correcciones' && req.method === 'POST') {
+      const c = await req.json();
+      if (!c?.row?.id || typeof c.cat !== 'string' || c.cat.length > 60) return json(req, 400, {error: 'formato'});
+      const list = JSON.parse(await env.DATOS.get('correcciones') || '[]');
+      if (list.length > 500) return json(req, 429, {error: 'demasiadas correcciones pendientes'});
+      const row = {id: String(c.row.id).slice(0, 200), key: String(c.row.key || '').slice(0, 120), amount: Number(c.row.amount) || 0, eur: Number(c.row.eur) || 0};
+      list.push({row, cat: c.cat, learn: c.learn !== false, at: Date.now()});
+      await env.DATOS.put('correcciones', JSON.stringify(list));
+      return json(req, 200, {ok: true, pending: list.length});
+    }
+    if (url.pathname === '/api/finanzas/correcciones' && req.method === 'GET') {
+      if (role !== 'mac') return json(req, 403, {error: 'solo el Mac'});
+      return json(req, 200, JSON.parse(await env.DATOS.get('correcciones') || '[]'));
+    }
+    if (url.pathname === '/api/finanzas/correcciones' && req.method === 'DELETE') {
+      if (role !== 'mac') return json(req, 403, {error: 'solo el Mac'});
+      const until = Number(url.searchParams.get('hasta')) || 0;
+      const list = JSON.parse(await env.DATOS.get('correcciones') || '[]').filter(x => x.at > until);
+      await env.DATOS.put('correcciones', JSON.stringify(list));
+      return json(req, 200, {ok: true, pending: list.length});
+    }
+    return json(req, 405, {error: 'método no permitido'});
+  },
+};

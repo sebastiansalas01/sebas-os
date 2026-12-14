@@ -1,0 +1,96 @@
+// SEBAS OS · Finanzas en el Mac: junta Wise + reglas aprendidas + tipos de cambio y genera el libro.
+// Todo lo privado vive fuera del repo:
+//   ~/.config/sebas-os/finanzas/learned.json    reglas aprendidas (comercio → categoría)
+//   ~/.config/sebas-os/finanzas/overrides.json  correcciones de un solo movimiento
+//   ~/.local/share/sebas-os/finanzas/           tipos de cambio y libro generado
+import {readFile, writeFile, mkdir, rename, chmod} from 'node:fs/promises';
+import {homedir} from 'node:os';
+import {resolve, dirname} from 'node:path';
+import {createRequire} from 'node:module';
+import {DEFAULT_STATE} from '../banking/store.mjs';
+
+const require = createRequire(import.meta.url);
+export const F = require('../../finanzas-core.js');
+
+export const CONFIG = resolve(homedir(), '.config/sebas-os/finanzas');
+export const DATA = resolve(homedir(), '.local/share/sebas-os/finanzas');
+
+export async function readJson(path, fallback) {
+  try { return JSON.parse(await readFile(path, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return fallback; throw e; }
+}
+
+export async function writeJson(path, value) {
+  await mkdir(dirname(path), {recursive: true, mode: 0o700});
+  const tmp = path + '.tmp';
+  await writeFile(tmp, JSON.stringify(value, null, 1), {mode: 0o600});
+  await rename(tmp, path);
+  await chmod(path, 0o600);
+}
+
+// Tipos de cambio: BCE (frankfurter) para las divisas que publica; las demás se sacan de las
+// conversiones reales hechas en Wise, y si no hay, del último cambio público.
+export async function rates(transactions, {fetcher = fetch, today = new Date().toISOString().slice(0, 10)} = {}) {
+  const cachePath = resolve(DATA, 'rates.json');
+  const cache = await readJson(cachePath, {});
+  const all = Object.values(transactions || {}).flat();
+  const currencies = [...new Set(all.map(t => t.transaction_amount?.currency).filter(c => c && c !== 'EUR'))];
+  const dates = all.map(t => t.booking_date).filter(Boolean).sort();
+  if (!currencies.length || !dates.length) return cache;
+  const from = dates[0];
+
+  const ecb = new Set();
+  try {
+    const r = await fetcher(`https://api.frankfurter.app/${from}..${today}?from=EUR&to=${currencies.join(',')}`);
+    if (r.ok) {
+      const body = await r.json();
+      for (const [day, row] of Object.entries(body.rates || {})) for (const [cur, v] of Object.entries(row)) { (cache[cur] ||= {})[day] = v; ecb.add(cur); }
+    }
+  } catch { /* sin red: se usa la caché */ }
+
+  // Divisas que el BCE no publica (p. ej. UAH): conversiones reales de Wise, "Converted 172.13 EUR to 8,350.00 UAH".
+  for (const t of all) {
+    const m = /Converted ([\d,.]+) EUR to ([\d,.]+) ([A-Z]{3})/.exec((t.remittance_information || []).join(' '));
+    if (!m || ecb.has(m[3])) continue;
+    const eur = Number(m[1].replace(/,/g, '')), other = Number(m[2].replace(/,/g, ''));
+    if (eur > 0 && other > 0) (cache[m[3]] ||= {})[t.booking_date] = other / eur;
+  }
+
+  for (const cur of currencies.filter(c => !cache[c] || !Object.keys(cache[c]).length)) {
+    try {
+      const r = await fetcher('https://open.er-api.com/v6/latest/EUR');
+      if (r.ok) { const b = await r.json(); if (b.rates?.[cur]) (cache[cur] ||= {})[today] = b.rates[cur]; }
+    } catch { /* sin red */ }
+  }
+  await writeJson(cachePath, cache);
+  return cache;
+}
+
+export async function build({statePath = DEFAULT_STATE, fetcher = fetch} = {}) {
+  const state = await readJson(statePath, {transactions: {}, accounts: {}});
+  const learned = await readJson(resolve(CONFIG, 'learned.json'), {});
+  const overrides = await readJson(resolve(CONFIG, 'overrides.json'), {});
+  const r = await rates(state.transactions, {fetcher});
+  const rows = F.ledger(state.transactions, {learned, overrides, rates: r, accounts: state.accounts});
+  const out = {
+    version: 1, generated: new Date().toISOString(), lastSync: state.lastSync || null,
+    accounts: Object.values(state.accounts || {}).map(a => ({currency: a.currency, product: a.product || ''})),
+    learnedCount: Object.keys(learned).length,
+    rows,
+  };
+  await writeJson(resolve(DATA, 'ledger.json'), out);
+  return out;
+}
+
+// Mete correcciones que llegan del móvil y las convierte en reglas aprendidas.
+export async function absorb(corrections = []) {
+  const learnedPath = resolve(CONFIG, 'learned.json'), overridesPath = resolve(CONFIG, 'overrides.json');
+  let state = {learned: await readJson(learnedPath, {}), overrides: await readJson(overridesPath, {})};
+  let n = 0;
+  for (const c of corrections) {
+    if (!c?.row || !F.BY_ID[c.cat]) continue;
+    state = F.recategorize(state, c.row, c.cat, {learn: c.learn !== false});
+    n++;
+  }
+  if (n) { await writeJson(learnedPath, state.learned); await writeJson(overridesPath, state.overrides); }
+  return n;
+}

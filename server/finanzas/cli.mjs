@@ -1,0 +1,72 @@
+#!/usr/bin/env node
+// SEBAS OS · Finanzas desde el Mac.
+//   node server/finanzas/cli.mjs sync        correcciones del móvil → Wise → categorías → nube → KLIMB
+//   node server/finanzas/cli.mjs build       solo recalcula el libro local
+//   node server/finanzas/cli.mjs vincular    copia la clave del móvil al portapapeles (para pegarla en Sebas OS)
+//   node server/finanzas/cli.mjs resumen [AAAA-MM]
+import {spawnSync} from 'node:child_process';
+import {resolve, dirname} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {F, CONFIG, build, absorb, readJson} from './build.mjs';
+import {exportKlimb} from './klimb.mjs';
+
+const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+
+async function cloud() {
+  const c = await readJson(resolve(CONFIG, 'cloud.json'), null);
+  if (!c?.url || !c.macKey) throw Error('Falta ' + resolve(CONFIG, 'cloud.json'));
+  const call = async (path, init = {}) => {
+    const r = await fetch(c.url + path, {...init, headers: {Authorization: 'Bearer ' + c.macKey, 'Content-Type': 'application/json', ...(init.headers || {})}});
+    if (!r.ok) throw Error(`Nube ${init.method || 'GET'} ${path}: ${r.status}`);
+    return r.json();
+  };
+  return {c, call};
+}
+
+function eur(n) { return (n < 0 ? '-' : '') + Math.abs(n).toLocaleString('es-ES', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' €'; }
+
+function printSummary(rows, m) {
+  const s = F.summary(rows, m);
+  console.log(`\n${m || 'Todo'} · entra ${eur(s.income)} · sale ${eur(s.spend)} · queda ${eur(s.net)}`);
+  for (const c of s.cats.slice(0, 12)) console.log(`  ${c.icon} ${c.name.padEnd(30)} ${eur(c.total).padStart(12)}  (${c.n})`);
+}
+
+const [cmd = 'sync', arg] = process.argv.slice(2);
+try {
+  if (cmd === 'build') {
+    const o = await build();
+    console.log('Libro: ' + o.rows.length + ' movimientos.');
+  } else if (cmd === 'resumen') {
+    const o = await build();
+    printSummary(o.rows, arg || F.months(o.rows)[0]);
+  } else if (cmd === 'vincular') {
+    const c = await readJson(resolve(CONFIG, 'cloud.json'), null);
+    spawnSync('pbcopy', {input: c.appKey});
+    console.log('Clave del móvil copiada al portapapeles. Pégala en Sebas OS → Finanzas → Vincular.');
+    console.log('Dirección del servicio: ' + c.url);
+  } else if (cmd === 'sync') {
+    const {call} = await cloud();
+    // 1. Correcciones hechas en el móvil → reglas aprendidas.
+    const pending = await call('/api/finanzas/correcciones');
+    const learned = await absorb(pending);
+    if (pending.length) await call('/api/finanzas/correcciones?hasta=' + Math.max(...pending.map(p => p.at)), {method: 'DELETE'});
+    // 2. Movimientos nuevos de Wise (solo lectura).
+    if (!process.argv.includes('--sin-wise')) {
+      const r = spawnSync(process.execPath, [resolve(REPO, 'server/banking/cli.mjs'), 'sync', '--days', '30'], {encoding: 'utf8'});
+      if (r.status !== 0) console.error('Wise no sincronizó: ' + (r.stderr || r.stdout).trim().split('\n').pop());
+    }
+    // 3. Categorías y tipos de cambio.
+    const o = await build();
+    // 4. A la nube privada (para el móvil).
+    const up = await call('/api/finanzas', {method: 'PUT', body: JSON.stringify(o)});
+    // 5. Gastos de KLIMB a la app de KLIMB.
+    const k = await exportKlimb(o.rows);
+    console.log(`Correcciones aprendidas: ${learned} · movimientos: ${up.rows} · KLIMB: ${k.written} movimientos de Wise (${k.file ? 'actualizado' : 'sin archivo'})`);
+    printSummary(o.rows, F.months(o.rows)[0]);
+  } else {
+    console.log('Uso: sync | build | resumen [AAAA-MM] | vincular');
+  }
+} catch (e) {
+  console.error('Error: ' + e.message);
+  process.exitCode = 1;
+}
