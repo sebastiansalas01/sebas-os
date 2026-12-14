@@ -84,3 +84,13 @@ Salidas posibles para un retorno directo al Mac sin avisos:
 1. **Un dominio propio que apunte a `127.0.0.1`**, por ejemplo `banca.<dominio>`, con un certificado público válido sacado de Let's Encrypt con el reto DNS-01. El navegador va directo al Mac por https sin avisos, y ningún hosting recibe el código: solo se resuelve el DNS. No toca el llavero del sistema. Hace falta un dominio y acceso a su DNS.
 2. **Un certificado local de confianza (mkcert)**. Agrega una autoridad raíz al llavero, lo que cambia la confianza del sistema. Por eso se descarta.
 3. **Preguntar a Enable Banking** (support.api@enablebanking.com) si aceptan `http://127.0.0.1` o un esquema propio para producción restringida.
+
+## Retorno por dominio propio (14-12-2026)
+
+Se eligió la salida 1. El retorno es `https://banca.inessevilla.com:8790/callback`:
+
+- **DNS (Cloudflare, cuenta personal)**: `banca.inessevilla.com` es un registro A → `127.0.0.1`, solo DNS, sin proxy. Desde fuera no lleva a ningún sitio y ningún hosting recibe el `code`.
+- **Certificado**: Let's Encrypt con reto DNS-01, hecho con certbot `--manual` (sin token de Cloudflare). Está en `~/.config/sebas-os/enablebanking/letsencrypt/live/banca.inessevilla.com/` y caduca el 14-03-2027. Para renovarlo hay que repetir el reto: certbot deja el valor en `acme/txt-pendiente`, se pone como TXT `_acme-challenge.banca` en Cloudflare y se crea `acme/listo`.
+- **config.json**: `redirectUrl`, `tlsKey`, `tlsCert` apuntan ahí y `country` es `ES` (Enable Banking lista Wise en España, no en GB).
+- **Código**: el servicio escucha por https cuando el retorno es https en su puerto, y acepta el `Host` del subdominio además de `localhost` (sigue protegido contra DNS rebinding para cualquier otro nombre).
+- **Enable Banking**: la URL se añadió a las de retorno de la app. Siguen también `https://localhost:8790/callback` y la de GitHub Pages.

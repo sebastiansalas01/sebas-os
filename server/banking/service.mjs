@@ -84,8 +84,9 @@ const page = (title, body) => '<!doctype html><html lang="es"><meta charset="utf
   + '<style>body{font:16px -apple-system,system-ui,sans-serif;max-width:560px;margin:48px auto;padding:0 20px;color:#111}a.b{display:inline-block;background:#111;color:#fff;padding:12px 18px;border-radius:10px;text-decoration:none}code{background:#f2f2f2;padding:2px 6px;border-radius:4px}</style>'
   + '<body><h1>' + esc(title) + '</h1>' + body + '</body></html>';
 
-export function createBankingServer({service, port, country = 'GB', mockBank = null, tls = null}) {
-  const allowedHosts = new Set(['localhost:' + port, '127.0.0.1:' + port]);
+export function createBankingServer({service, port, country = 'GB', mockBank = null, tls = null, extraHosts = []}) {
+  // extraHosts: el subdominio propio del retorno (p. ej. banca.inessevilla.com:8790), que resuelve a 127.0.0.1.
+  const allowedHosts = new Set(['localhost:' + port, '127.0.0.1:' + port, ...extraHosts]);
   const handler = async (req, res) => {
     const headers = {'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"};
     const html = (status, title, body) => { res.writeHead(status, {...headers, 'Content-Type': 'text/html; charset=utf-8'}); res.end(page(title, body)); };

@@ -70,12 +70,15 @@ try {
   } else if (cmd === 'serve') {
     const {c, client, store, mockBank} = await build({mock: flag('--mock')});
     const service = new BankingService({client, store, redirectUrl: c.redirectUrl});
-    // Con el retorno por la página https de GitHub Pages, el servicio local va por http://localhost,
-    // que el navegador trata como contexto seguro: no hay certificado propio ni aviso que ignorar.
-    const secure = !mockBank && /^https:\/\/(localhost|127\.0\.0\.1)[:/]/.test(c.redirectUrl);
+    // Si el retorno es https y apunta al puerto de este servicio (localhost o un subdominio propio
+    // que resuelve a 127.0.0.1, con certificado de Let's Encrypt), el servicio escucha por https.
+    const back = new URL(c.redirectUrl);
+    const secure = !mockBank && back.protocol === 'https:' && Number(back.port || 443) === c.port;
     const tls = secure ? {key: await loadPrivateKey(c.tlsKey), cert: await readFile(c.tlsCert, 'utf8')} : null;
-    const server = createBankingServer({service, port: c.port, country: c.country, mockBank, tls});
-    server.listen(c.port, '127.0.0.1', () => console.log('Servicio bancario local en ' + (secure ? 'https' : 'http') + '://localhost:' + c.port + (mockBank ? ' (datos de prueba)' : '')));
+    const extraHosts = secure && !['localhost', '127.0.0.1'].includes(back.hostname) ? [back.host] : [];
+    const server = createBankingServer({service, port: c.port, country: c.country, mockBank, tls, extraHosts});
+    const base = (secure ? 'https://' : 'http://') + (extraHosts[0] || 'localhost:' + c.port);
+    server.listen(c.port, '127.0.0.1', () => console.log('Servicio bancario local en ' + base + (mockBank ? ' (datos de prueba)' : '')));
   } else if (cmd === 'sync') {
     const {client, store, c} = await build({mock: flag('--mock')});
     const report = await new BankingService({client, store, redirectUrl: c.redirectUrl}).sync({days: Number(value('--days', 90))});
