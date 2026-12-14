@@ -61,3 +61,5 @@
 .fz-grid button span{font-size:18px}
 .fz-grid button.on{border-color:var(--teal);background:#e3f0f2;font-weight:700}
 @media (min-width:760px){.fz{max-width:760px;margin:0 auto}}
+
+.fz .fz-small,.fz-link .fz-small{font-size:12px;margin-top:10px}

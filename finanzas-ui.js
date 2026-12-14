@@ -58,11 +58,12 @@
   const PALETTE = ['#176c7a', '#e6a23b', '#249887', '#7561d8', '#f06b72', '#28586c', '#9bb5c4', '#c98b6b'];
 
   function linkScreen() {
-    return `<section class="card fz-link"><span class="eyebrow">FINANZAS</span><h2>Vincula tus finanzas</h2>
-      <p class="muted">Tus movimientos de Wise se categorizan en tu Mac y llegan aquí por un servicio privado tuyo. Este dispositivo necesita su clave una sola vez.</p>
-      <ol class="fz-steps"><li>En el Mac: <code>node server/finanzas/cli.mjs vincular</code> (copia la clave).</li><li>Pégala aquí. En el iPhone puedes pegarla directamente si tienes el portapapeles compartido de Apple.</li></ol>
+    return `<section class="card fz-link"><span class="eyebrow">FINANZAS</span><h2>Activa tus finanzas</h2>
+      <p class="muted">Solo se hace una vez en cada dispositivo. Tu clave ya está copiada: toca <b>Pegar y activar</b>.</p>
+      <div class="actions"><button class="primary" onclick="SebasFinanzasUI.pasteLink()">Pegar y activar</button></div>
+      <p class="muted fz-small">¿No funciona? Pídele a Claude que te copie la clave otra vez y pégala abajo a mano.</p>
       <input id="fz-key" type="password" autocomplete="off" placeholder="Pega la clave" aria-label="Clave de finanzas">
-      <div class="actions"><button class="primary" onclick="SebasFinanzasUI.link()">Vincular</button></div>
+      <div class="actions"><button onclick="SebasFinanzasUI.link()">Activar</button></div>
       ${S.error ? `<p class="fz-err">${esc(S.error)}</p>` : ''}</section>`;
   }
 
@@ -174,6 +175,12 @@
     link() {
       const v = (document.getElementById('fz-key')?.value || '').trim();
       if (v.length < 20) { S.error = 'Esa clave parece incompleta.'; return render(); }
+      put(K.key, v); S.error = ''; load(true);
+    },
+    async pasteLink() {
+      let v = '';
+      try { v = ((await globalThis.navigator?.clipboard?.readText?.()) || '').trim(); } catch (e) { v = ''; }
+      if (v.length < 20 || /\s/.test(v)) { S.error = 'No encuentro la clave en el portapapeles. Pídele a Claude que la copie otra vez y pégala abajo.'; return render(); }
       put(K.key, v); S.error = ''; load(true);
     },
     unlink() { if (!confirmUnlink()) return; localStorage.removeItem(K.key); localStorage.removeItem(K.cache); S.data = null; render(); },

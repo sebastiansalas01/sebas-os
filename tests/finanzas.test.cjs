@@ -130,7 +130,7 @@ function bootUi(seed) {
 test('without a key the screen asks to link the device', () => {
   const app = bootUi({});
   app.run("view('finanzas')");
-  assert.match(app.element('app').innerHTML, /Vincula tus finanzas/);
+  assert.match(app.element('app').innerHTML, /Activa tus finanzas/);
 });
 
 test('with data the screen shows the month, categories and escaped merchants', () => {
