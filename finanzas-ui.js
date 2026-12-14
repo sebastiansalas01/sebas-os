@@ -136,6 +136,11 @@
       if (next > addDays(todayStr(), 35)) continue;
       out.push({who: last.merchant, cat: last.cat, amount: Math.round(amount * 100) / 100, date: next, every: Math.round(gap), auto: true});
     }
+    // Lo confirmado (por email, contrato…) manda sobre la estimación del mismo pagador.
+    const fixed = (S.data?.proximos || []).filter(x => x.date >= addDays(todayStr(), -3));
+    const hide = fixed.map(x => String(x.match || '').toUpperCase()).filter(Boolean);
+    for (let i = out.length - 1; i >= 0; i--) if (hide.some(h => out[i].who.toUpperCase().includes(h))) out.splice(i, 1);
+    for (const x of fixed) out.push({who: x.who, amount: Number(x.amount), date: x.date, note: x.note || '', auto: false, confirmed: true, id: ''});
     for (const x of get(K.manual, [])) if (x.date >= addDays(todayStr(), -7)) out.push({...x, auto: false});
     return out.sort((a, b) => a.date.localeCompare(b.date));
   }
@@ -144,8 +149,8 @@
     const list = upcoming(scoped), ins = list.filter(x => x.amount > 0), outs = list.filter(x => x.amount < 0);
     const sum = l => l.reduce((n, x) => n + x.amount, 0);
     const row = x => `<div class="fz-up ${x.amount > 0 ? 'in' : ''}">${x.auto ? ico(x.cat) : `<span class="fz-ico" style="--c:#e6a23b">${x.amount > 0 ? '💶' : '🧾'}</span>`}
-      <span class="fz-cn"><b>${esc(x.who)}</b><small>${dayName(x.date)}${x.auto ? ` · cada ~${x.every} días · estimado` : ' · añadido por ti'}${x.note ? ' · ' + esc(x.note) : ''}</small></span>
-      <b class="${x.amount > 0 ? 'pos' : ''}">${eur(x.amount, true)}</b>${x.auto ? '' : `<button class="fz-x" onclick="SebasFinanzasUI.delNext('${esc(x.id)}')" aria-label="Quitar">✕</button>`}</div>`;
+      <span class="fz-cn"><b>${esc(x.who)}</b><small>${dayName(x.date)}${x.auto ? ` · cada ~${x.every} días · estimado` : x.confirmed ? ' · confirmado' : ' · añadido por ti'}${x.note ? ' · ' + esc(x.note) : ''}</small></span>
+      <b class="${x.amount > 0 ? 'pos' : ''}">${eur(x.amount, true)}</b>${x.auto || x.confirmed ? '' : `<button class="fz-x" onclick="SebasFinanzasUI.delNext('${esc(x.id)}')" aria-label="Quitar">✕</button>`}</div>`;
     return `<section class="card fz-next">
         <div class="fz-io fz-io-light"><div><small>Te van a entrar</small><b class="pos">${eur(sum(ins), true)}</b></div><div><small>Vas a pagar</small><b>${eur(sum(outs))}</b></div></div>
         <p class="muted fz-small">Próximos 35 días. Lo estimado sale de tus pagos que se repiten; lo que añades tú se queda hasta que llegue.</p>

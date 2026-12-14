@@ -80,6 +80,8 @@ export async function build({statePath = DEFAULT_STATE, fetcher = fetch} = {}) {
         eur: b ? (F.toEur(b.amount, b.currency, today, r) ?? null) : null, at: b ? new Date(b.at).toISOString() : null};
     }),
     learnedCount: Object.keys(learned).length,
+    // Cobros/pagos confirmados que guardas en privado (~/.config/sebas-os/finanzas/proximos.json).
+    proximos: (await readJson(resolve(CONFIG, 'proximos.json'), [])).filter(x => x && x.who && Number(x.amount) && /^\d{4}-\d{2}-\d{2}$/.test(x.date)),
     rows,
   };
   await writeJson(resolve(DATA, 'ledger.json'), out);
