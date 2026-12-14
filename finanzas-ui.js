@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   const F = globalThis.SebasFinanzas;
-  const K = {key: 'sebasFinanzasKeyV1', url: 'sebasFinanzasUrlV1', cache: 'sebasFinanzasCacheV1', ui: 'sebasFinanzasUiV1', fix: 'sebasFinanzasFixV1', budget: 'sebasFinanzasBudgetV1'};
+  const K = {key: 'sebasFinanzasKeyV1', url: 'sebasFinanzasUrlV1', cache: 'sebasFinanzasCacheV1', ui: 'sebasFinanzasUiV1', fix: 'sebasFinanzasFixV1', budget: 'sebasFinanzasBudgetV1', manual: 'sebasFinanzasProximosV1'};
   const DEFAULT_URL = 'https://sebas-os-finanzas.inessevilla.workers.dev';
   const get = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
   const put = (k, v) => localStorage.setItem(k, JSON.stringify(v));
@@ -106,6 +106,61 @@
     return Object.values(seen).filter(x => x.months.size >= 3).map(x => ({...x, avg: x.total / x.months.size})).sort((a, b) => b.avg - a.avg);
   }
 
+  // Próximos pagos: lo que se repite (con su ritmo) + lo que añades a mano.
+  const addDays = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+  const todayStr = () => new Date().toISOString().slice(0, 10);
+  function upcoming(scoped) {
+    const since = addDays(todayStr(), -150), groups = {};
+    for (const r of scoped) {
+      if (r.eur == null || r.date < since || r.parent || r.group === 'interno' || r.merchant === 'Comisión Wise' || r.cat === 'personal.banco') continue;
+      (groups[(r.eur > 0 ? 'in|' : 'out|') + r.key] ||= []).push(r);
+    }
+    const out = [];
+    for (const list of Object.values(groups)) {
+      const r0 = list[0], income = r0.eur > 0;
+      const fixedCat = ['personal.suscripciones', 'klimb.suscripciones', 'klimb.ia', 'klimb.mentoria', 'personal.formacion', 'personal.hogar'].includes(r0.cat);
+      if (income ? !r0.cat.startsWith('ingresos.') || ['ingresos.reembolsos', 'ingresos.otros'].includes(r0.cat) : !(fixedCat || (r0.cat === 'personal.personas' && Math.abs(r0.eur) >= 100))) continue;
+      if (list.length < (income || fixedCat ? 2 : 3)) continue;
+      const vals = list.map(r => Math.abs(r.eur)), mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+      if (!income && !fixedCat && Math.sqrt(vals.reduce((a, b) => a + (b - mean) ** 2, 0) / vals.length) / mean > .35) continue;
+      const dates = [...new Set(list.map(r => r.date))].sort();
+      if (dates.length < 2) continue;
+      const gaps = dates.slice(1).map((d, i) => (Date.parse(d) - Date.parse(dates[i])) / 864e5).sort((a, b) => a - b);
+      const gap = gaps[Math.floor(gaps.length / 2)];
+      if (gap < 6 || gap > 40) continue;
+      const last = list.reduce((a, b) => a.date > b.date ? a : b);
+      const recent = list.filter(r => r.date >= addDays(last.date, -gap * 2 - 3));
+      const amount = recent.reduce((n, r) => n + r.eur, 0) / Math.max(1, new Set(recent.map(r => r.date)).size);
+      let next = addDays(last.date, Math.round(gap));
+      while (next < addDays(todayStr(), -3)) next = addDays(next, Math.round(gap));
+      if (next > addDays(todayStr(), 35)) continue;
+      out.push({who: last.merchant, cat: last.cat, amount: Math.round(amount * 100) / 100, date: next, every: Math.round(gap), auto: true});
+    }
+    for (const x of get(K.manual, [])) if (x.date >= addDays(todayStr(), -7)) out.push({...x, auto: false});
+    return out.sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  function nextTab(scoped) {
+    const list = upcoming(scoped), ins = list.filter(x => x.amount > 0), outs = list.filter(x => x.amount < 0);
+    const sum = l => l.reduce((n, x) => n + x.amount, 0);
+    const row = x => `<div class="fz-up ${x.amount > 0 ? 'in' : ''}">${x.auto ? ico(x.cat) : `<span class="fz-ico" style="--c:#e6a23b">${x.amount > 0 ? '💶' : '🧾'}</span>`}
+      <span class="fz-cn"><b>${esc(x.who)}</b><small>${dayName(x.date)}${x.auto ? ` · cada ~${x.every} días · estimado` : ' · añadido por ti'}${x.note ? ' · ' + esc(x.note) : ''}</small></span>
+      <b class="${x.amount > 0 ? 'pos' : ''}">${eur(x.amount, true)}</b>${x.auto ? '' : `<button class="fz-x" onclick="SebasFinanzasUI.delNext('${esc(x.id)}')" aria-label="Quitar">✕</button>`}</div>`;
+    return `<section class="card fz-next">
+        <div class="fz-io fz-io-light"><div><small>Te van a entrar</small><b class="pos">${eur(sum(ins), true)}</b></div><div><small>Vas a pagar</small><b>${eur(sum(outs))}</b></div></div>
+        <p class="muted fz-small">Próximos 35 días. Lo estimado sale de tus pagos que se repiten; lo que añades tú se queda hasta que llegue.</p>
+      </section>
+      <section class="card fz-cats"><div class="fz-head"><h2>Por cobrar</h2><button class="fz-chip on" onclick="SebasFinanzasUI.addNext('in')">+ Me tienen que pagar</button></div>
+        ${S.ui.adding === 'in' ? addForm('in') : ''}${ins.map(row).join('') || '<p class="muted">Nada pendiente de cobro.</p>'}</section>
+      <section class="card fz-cats"><div class="fz-head"><h2>Por pagar</h2><button class="fz-chip" onclick="SebasFinanzasUI.addNext('out')">+ Añadir pago</button></div>
+        ${S.ui.adding === 'out' ? addForm('out') : ''}${outs.map(row).join('') || '<p class="muted">Sin pagos previstos.</p>'}</section>`;
+  }
+  const addForm = kind => `<div class="fz-addform">
+      <input id="fz-n-who" placeholder="${kind === 'in' ? 'Quién (p. ej. Impulso, Shopify)' : 'Qué (p. ej. alquiler)'}" autocomplete="off">
+      <div><input id="fz-n-eur" type="number" inputmode="decimal" step="0.01" placeholder="Importe €"><input id="fz-n-date" type="date" value="${addDays(todayStr(), 7)}"></div>
+      <input id="fz-n-note" placeholder="Nota (opcional)" autocomplete="off">
+      <div class="fz-bedit"><button class="primary" onclick="SebasFinanzasUI.saveNext('${kind}')">Guardar</button><button onclick="SebasFinanzasUI.addNext('')">Cancelar</button></div></div>`;
+
   function header(all, scoped, m, months) {
     const s = F.summary(scoped, m);
     const mi = months.indexOf(m), prev = months[mi + 1], next = mi > 0 ? months[mi - 1] : '';
@@ -134,7 +189,7 @@
         ${forecast ? `<p class="fz-delta">A este ritmo, este mes gastarás unos ${eur(forecast).replace(',00', '')}</p>` : ''}
         ${S.ui.scope === 'todo' ? `<div class="fz-split"><span style="--c:${F.GROUPS.personal.color}">Personal ${eur(F.summary(all, m).groups.personal || 0)}</span><span style="--c:${F.GROUPS.klimb.color}">KLIMB ${eur(F.summary(all, m).groups.klimb || 0)}</span></div>` : ''}
       </section>
-      <div class="fz-tabs" role="tablist">${[['mov', 'Movimientos'], ['ana', 'Análisis'], ['pre', 'Presupuestos']].map(([k, n]) => `<button role="tab" aria-selected="${S.ui.tab === k}" onclick="SebasFinanzasUI.tab('${k}')">${n}</button>`).join('')}</div>`;
+      <div class="fz-tabs" role="tablist">${[['mov', 'Movimientos'], ['prox', 'Próximos'], ['ana', 'Análisis'], ['pre', 'Presupuestos']].map(([k, n]) => `<button role="tab" aria-selected="${S.ui.tab === k}" onclick="SebasFinanzasUI.tab('${k}')">${n}</button>`).join('')}</div>`;
   }
 
   function movesTab(all, scoped, m) {
@@ -217,7 +272,7 @@
     if (!S.ui.month || !months.includes(S.ui.month)) S.ui.month = months[0];
     const m = S.ui.month, scoped = scopedRows(all);
     const updated = S.data?.generated ? new Date(S.data.generated).toLocaleString('es-ES', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}) : '—';
-    const body = S.ui.tab === 'ana' ? analysisTab(all, scoped, m, months) : S.ui.tab === 'pre' ? budgetTab(all, scoped, m) : movesTab(all, scoped, m);
+    const body = S.ui.tab === 'prox' ? nextTab(scoped) : S.ui.tab === 'ana' ? analysisTab(all, scoped, m, months) : S.ui.tab === 'pre' ? budgetTab(all, scoped, m) : movesTab(all, scoped, m);
     return `<div class="fz">${header(all, scoped, m, months)}${body}
       <p class="fz-foot muted">Wise · solo lectura · actualizado el ${updated}${S.loading ? ' · actualizando…' : ''}${S.error ? ' · ' + esc(S.error) : ''}
         · <button class="fz-linkbtn" onclick="SebasFinanzasUI.reload()">Actualizar</button> · <button class="fz-linkbtn" onclick="SebasFinanzasUI.unlink()">Desvincular</button></p>
@@ -282,6 +337,15 @@
     cat(c) { S.ui.cat = S.ui.cat === c ? '' : c; render(); },
     filter(c) { S.ui.cat = c; S.ui.tab = 'mov'; S.ui.kind = ''; S.ui.more = 0; render(); globalThis.scrollTo?.({top: 0, behavior: 'smooth'}); },
     searchFor(q) { S.ui.q = q; S.ui.tab = 'mov'; S.ui.cat = ''; S.ui.kind = ''; S.ui.open = null; S.ui.more = 0; render(); },
+    addNext(k) { S.ui.adding = k; render(); document.getElementById('fz-n-who')?.focus(); },
+    saveNext(kind) {
+      const v = id => (document.getElementById(id)?.value || '').trim();
+      const who = v('fz-n-who').slice(0, 60), amt = Math.abs(Number(v('fz-n-eur').replace(',', '.'))), date = v('fz-n-date');
+      if (!who || !(amt > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+      put(K.manual, [...get(K.manual, []), {id: 'm' + Date.now(), who, amount: kind === 'in' ? amt : -amt, date, note: v('fz-n-note').slice(0, 80)}]);
+      S.ui.adding = ''; render();
+    },
+    delNext(id) { put(K.manual, get(K.manual, []).filter(x => x.id !== id)); render(); },
     editBudget(c) { S.ui.editing = S.ui.editing === c ? '' : c; render(); document.getElementById('fz-blimit')?.focus(); },
     saveBudget(c, reset) { const b = budgets(), v = Number(document.getElementById('fz-blimit')?.value); if (reset || !(v > 0)) delete b[c]; else b[c] = Math.round(v); put(K.budget, b); S.ui.editing = ''; render(); },
     search(q) { S.ui.q = q; clearTimeout(this._t); this._t = setTimeout(() => { render(); const i = document.querySelector('.fz-search'); if (i) { i.focus(); i.setSelectionRange(q.length, q.length); } }, 250); },

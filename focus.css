@@ -118,3 +118,21 @@ html body .fo-btn{white-space:nowrap;display:inline-flex;align-items:center;just
 .fo-pills{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
 html body .fo-pills button{padding:6px 8px!important}
 .fo-pills b{font-size:15px}
+
+/* KLIMB en horas */
+.fo-hbars{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;height:90px;align-items:end;margin:12px 0 4px}
+.fo-hbars div{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:3px}
+.fo-hbars i{display:block;width:70%;border-radius:6px 6px 2px 2px;background:#cfe4e8;animation:fzGrow .5s cubic-bezier(.2,.8,.2,1) both;transform-origin:bottom}
+.fo-hbars .now i{background:#176c7a}
+.fo-hbars small{font-size:10.5px;font-weight:800;color:var(--muted)}.fo-hbars b{font-size:10.5px;color:var(--ink);min-height:12px}
+.fo-habit.skip{opacity:.65}
+/* Lista de compra */
+.fo-ask{display:flex;gap:6px;margin:10px 0}
+.fo-ask input{flex:1;min-width:0;border:1px solid #dce4e9;border-radius:12px;padding:11px;font:inherit;font-size:15px}
+html body .fo-ask .fo-btn{flex:0 0 auto}
+.fo-reply{background:#eef8f6;border-radius:12px;padding:10px 12px;font-size:14px;margin:0 0 8px;color:var(--ink)}
+.fo-shoplist{list-style:none;padding:0;margin:0}
+html body .fo-shoplist button{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none!important;color:var(--ink)!important;padding:9px 2px!important;text-align:left;font-size:15px;border-bottom:1px solid #eef2f5}
+.fo-shoplist span{flex:none;width:22px;height:22px;border-radius:7px;border:2px solid #c3ced6;display:grid;place-items:center;font-size:13px;color:#fff;font-weight:900}
+.fo-shoplist li.ok button{color:var(--muted)!important;text-decoration:line-through}
+.fo-shoplist li.ok span{background:#249887;border-color:#249887}

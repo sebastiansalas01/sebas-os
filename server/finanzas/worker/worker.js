@@ -30,10 +30,22 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, {status: 204, headers: cors(req)});
-    if (!url.pathname.startsWith('/api/finanzas')) return json(req, 404, {error: 'no encontrado'});
+    if (!url.pathname.startsWith('/api/finanzas') && url.pathname !== '/api/actividad') return json(req, 404, {error: 'no encontrado'});
     const role = await who(req, env);
     if (!role) return json(req, 401, {error: 'clave no válida'});
 
+    // Horas activas de KLIMB (las calcula el Mac a partir de tus sesiones de Claude).
+    if (url.pathname === '/api/actividad' && req.method === 'GET') {
+      return new Response(await env.DATOS.get('actividad') || '{"dias":[]}', {headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors(req)}});
+    }
+    if (url.pathname === '/api/actividad' && req.method === 'PUT') {
+      if (role !== 'mac') return json(req, 403, {error: 'solo el Mac'});
+      const body = await req.text();
+      if (body.length > 2_000_000) return json(req, 413, {error: 'demasiado grande'});
+      if (!Array.isArray(JSON.parse(body).dias)) return json(req, 400, {error: 'formato'});
+      await env.DATOS.put('actividad', body);
+      return json(req, 200, {ok: true});
+    }
     if (url.pathname === '/api/finanzas' && req.method === 'GET') {
       const ledger = await env.DATOS.get('ledger');
       const pending = JSON.parse(await env.DATOS.get('correcciones') || '[]');

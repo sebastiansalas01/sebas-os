@@ -10,6 +10,7 @@ import {resolve, dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {F, CONFIG, build, absorb, readJson} from './build.mjs';
 import {exportKlimb} from './klimb.mjs';
+import {actividad} from './actividad.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -70,7 +71,11 @@ try {
     const up = await call('/api/finanzas', {method: 'PUT', body: JSON.stringify(o)});
     // 5. Gastos de KLIMB a la app de KLIMB.
     const k = await exportKlimb(o.rows);
-    console.log(`Correcciones aprendidas: ${learned} · movimientos: ${up.rows} · KLIMB: ${k.written} movimientos de Wise (${k.file ? 'actualizado' : 'sin archivo'})`);
+    // 6. Horas activas de KLIMB (sesiones de Claude) → Sebas OS.
+    let horas = '';
+    try { const a = await actividad(); await call('/api/actividad', {method: 'PUT', body: JSON.stringify(a)}); horas = ` · KLIMB hoy: ${((a.dias[0]?.minutos || 0) / 60).toFixed(1)} h`; }
+    catch (e) { horas = ' · horas KLIMB: ' + e.message; }
+    console.log(`Correcciones aprendidas: ${learned} · movimientos: ${up.rows} · KLIMB: ${k.written} movimientos de Wise (${k.file ? 'actualizado' : 'sin archivo'})${horas}`);
     printSummary(o.rows, F.months(o.rows)[0]);
   } else {
     console.log('Uso: sync | build | resumen [AAAA-MM] | vincular');

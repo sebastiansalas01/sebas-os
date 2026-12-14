@@ -40,18 +40,35 @@
     {id: 'oracion', name: 'Oración', icon: '🙏', color: '#7561d8', tip: 'Después de cepillarte, siéntate a orar.'},
     {id: 'gym', name: 'Gimnasio', icon: '💪', color: '#249887', tip: 'Ponte la ropa. Cardio suave primero.'},
     {id: 'lectura', name: 'Lectura', icon: '📖', color: '#e6a23b', tip: 'Abre el libro y lee una página.'},
-    {id: 'klimb', name: 'KLIMB', icon: '🚀', color: '#176c7a', tip: 'Tres bloques de 90 min: crea, prueba, vende.', blocks: BLOCKS},
+    {id: 'klimb', name: 'KLIMB', icon: '🚀', color: '#176c7a', tip: 'Horas de trabajo real: se suman solas mientras trabajas con Claude.', hours: true},
   ];
-  const goal = id => id === 'klimb' ? 270 : (TRACKS.find(t => t.id === id)?.goal || 30);
+  // Horas activas de KLIMB que calcula el Mac a partir de tus sesiones de Claude.
+  const ACT = 'sebasActividadV1';
+  const act = () => { try { return JSON.parse(localStorage.getItem(ACT)) || null; } catch { return null; } };
+  const actDay = day => (act()?.dias || []).find(d => d.dia === day) || null;
+  let actLoading = false;
+  async function loadAct(force) {
+    const key = JSON.parse(localStorage.getItem('sebasFinanzasKeyV1') || 'null');
+    const a = act();
+    if (!key || actLoading || (!force && a && Date.now() - Date.parse(a._fetched || 0) < 5 * 60e3)) return;
+    actLoading = true;
+    try {
+      const url = JSON.parse(localStorage.getItem('sebasFinanzasUrlV1') || 'null') || 'https://sebas-os-finanzas.inessevilla.workers.dev';
+      const r = await fetch(url + '/api/actividad', {headers: {Authorization: 'Bearer ' + key}, cache: 'no-store'});
+      if (r.ok) { const d = await r.json(); d._fetched = new Date().toISOString(); localStorage.setItem(ACT, JSON.stringify(d)); if (['hoy', 'habitos'].includes(activeTab)) view(activeTab, true); }
+    } catch { /* sin red: se queda lo último */ }
+    actLoading = false;
+  }
+  const klimbManual = day => ['klimb', ...BLOCKS].reduce((n, id) => n + secs(id, day), 0) / 60;
+  const klimbMin = day => Math.max(actDay(day)?.minutos || 0, klimbManual(day));
+  const goal = id => id === 'klimb' ? (act()?.objetivoMin || 300) : (TRACKS.find(t => t.id === id)?.goal || 30);
+  const hrs = m => (m / 60).toLocaleString('es-ES', {minimumFractionDigits: 1, maximumFractionDigits: 1}) + ' h';
   const rec = (day) => HabitFocus.records()[day] || {};
   const secs = (id, day) => day === today() ? currentSeconds(id) : (trackData(id, day).seconds || 0);
   const isDone = (id, day) => rec(day)[id] === true || trackData(id, day).done;
-  const skipped = (id, day) => !!(g.DailyActions && DailyActions.skipped(id, day));
+  const skipped = (id, day) => !!st().skip?.[day]?.[id] || !!(g.DailyActions && DailyActions.skipped(id, day));
   function progress(h, day) {
-    if (h.blocks) {
-      if (rec(day).klimb === true) return 1;
-      return h.blocks.reduce((n, b) => n + (isDone(b, day) ? 1 : Math.min(.99, secs(b, day) / (goal(b) * 60))), 0) / h.blocks.length;
-    }
+    if (h.hours) return rec(day).klimb === true ? 1 : Math.min(1, klimbMin(day) / goal('klimb'));
     return isDone(h.id, day) ? 1 : Math.min(.99, secs(h.id, day) / (goal(h.id) * 60));
   }
   const done = (h, day) => progress(h, day) >= 1;
@@ -69,10 +86,12 @@
   const water = (day = today()) => st().water?.[day] || 0;
   const WATER_GOAL = 8;
 
+  // Los hábitos saltados no cuentan: ni suman ni penalizan.
   function dayScore(day) {
-    const h = HABITS.reduce((n, x) => n + progress(x, day), 0);
+    const hs = HABITS.filter(x => !skipped(x.id, day) || done(x, day));
+    const h = hs.reduce((n, x) => n + progress(x, day), 0);
     const m = MAIN.filter(t => eaten(t, day)).length;
-    return Math.round((h + m) / (HABITS.length + MAIN.length) * 100);
+    return Math.round((h + m) / (hs.length + MAIN.length) * 100);
   }
 
   // Las funciones antiguas vuelven a "hoy" al guardar: nos quedamos en la pantalla actual.
@@ -105,7 +124,18 @@
     return `<div class="fo-week">${[-6, -5, -4, -3, -2, -1, 0].map(n => { const d = shift(d0, n), p = progress(h, d); return `<span class="${p >= 1 ? 'ok' : p > 0 ? 'part' : ''} ${n === 0 ? 'now' : ''}" style="--c:${h.color}" title="${d}">${DIAS[wd(d)]}</span>`; }).join('')}</div>`;
   }
   const nextHabit = () => HABITS.find(h => !done(h, today()) && !skipped(h.id, today()));
-  const nextBlock = h => h.blocks.find(b => !isDone(b, today())) || h.blocks[0];
+  // Tarjeta de KLIMB: horas de hoy, tramos y semana.
+  function klimbBody(h, d, compact) {
+    const m = klimbMin(d), a = actDay(d), g0 = goal('klimb'), auto = a && a.minutos >= klimbManual(d);
+    const wk = [-6, -5, -4, -3, -2, -1, 0].map(n => { const x = shift(d, n); return {x, m: klimbMin(x)}; });
+    const top = Math.max(g0, ...wk.map(w => w.m));
+    const upd = act()?.generado ? new Intl.DateTimeFormat('es-ES', {timeZone: 'Europe/Kyiv', hour: '2-digit', minute: '2-digit'}).format(new Date(act().generado)) : '';
+    return `<div class="fo-now-meta"><span class="fo-time">${hrs(m)}</span><span class="muted">de ${hrs(g0)} · ${auto ? 'con Claude' : 'cronómetro'}</span></div>
+      ${bar(Math.min(1, m / g0), h.color)}
+      <p class="muted fo-small">${a ? `${a.tramos.length} tramos activos${a.tramos.length ? ' · ' + a.tramos.slice(-3).map(t => t.desde + '–' + t.hasta).join(', ') : ''}` : 'Aún sin actividad hoy'}${upd ? ' · actualizado ' + upd : ''}</p>
+      ${compact ? '' : `<div class="fo-hbars">${wk.map(w => `<div class="${w.x === d ? 'now' : ''}"><i style="height:${Math.max(3, w.m / top * 100).toFixed(0)}%"></i><small>${DIAS[wd(w.x)]}</small><b>${w.m ? Math.round(w.m / 60) : ''}</b></div>`).join('')}</div>
+      <p class="muted fo-small">Esta semana: <b>${hrs(wk.reduce((n, w) => n + w.m, 0))}</b>. Solo cuenta cuando escribes a Claude; si pasan más de 25 min sin escribir, deja de contar.</p>`}`;
+  }
 
   // ── HOY ───────────────────────────────────────────────────────────────
   function finance() {
@@ -130,14 +160,12 @@
     const ev = (g.googleEvents || []).filter(e => !e.allDay && e.start && e.start.slice(0, 10) === d && Date.parse(e.end || e.start) > Date.now()).slice(0, 3);
     let now = '';
     if (h) {
-      const id = h.blocks ? nextBlock(h) : h.id;
       const p = progress(h, d);
       now = `<section class="card fo-now" style="--c:${h.color}">
         <span class="eyebrow">AHORA TOCA</span>
-        <div class="fo-now-row"><span class="fo-emoji">${h.icon}</span><div><h2>${h.blocks ? 'KLIMB · bloque ' + id.slice(-1) : esc(h.name)}</h2><p class="muted">${esc(h.tip)}</p></div></div>
-        <div class="fo-now-meta">${liveTimer(id)}<span class="muted">de ${goal(id)} min</span></div>
-        ${bar(h.blocks ? progress({blocks: [id]}, d) : p, h.color)}
-        <div class="fo-actions">${habitButtons(id, false)}<button class="fo-btn ghost" onclick="SebasFocus.skip('${id}')">Saltar</button></div>
+        <div class="fo-now-row"><span class="fo-emoji">${h.icon}</span><div><h2>${esc(h.name)}</h2><p class="muted">${esc(h.tip)}</p></div></div>
+        ${h.hours ? klimbBody(h, d, true) : `<div class="fo-now-meta">${liveTimer(h.id)}<span class="muted">de ${goal(h.id)} min</span></div>${bar(p, h.color)}`}
+        <div class="fo-actions">${habitButtons(h.id, false)}<button class="fo-btn ghost" onclick="SebasFocus.skip('${h.id}')">Saltar hoy</button></div>
       </section>`;
     } else {
       now = `<section class="card fo-now fo-win"><span class="eyebrow">HÁBITOS DE HOY</span><h2>Todo hecho 🎉</h2><p class="muted">Has cumplido tus hábitos. Mañana, a por otra.</p></section>`;
@@ -181,15 +209,11 @@
     const weekPct = Math.round([-6, -5, -4, -3, -2, -1, 0].reduce((n, k) => n + HABITS.reduce((a, h) => a + progress(h, shift(d, k)), 0), 0) / (7 * HABITS.length) * 100);
     const best = Math.max(0, ...HABITS.map(streak));
     const cards = HABITS.map(h => {
-      const p = progress(h, d), ok = p >= 1, s = streak(h), sk = skipped(h.blocks ? '' : h.id, d);
-      const body = h.blocks
-        ? `<div class="fo-blocks">${h.blocks.map(b => { const bd = isDone(b, d); return `<div class="fo-block ${bd ? 'ok' : ''} ${activeTrack?.id === b ? 'run' : ''}">
-            <div class="fo-block-h"><b>Bloque ${b.slice(-1)}</b>${liveTimer(b)}</div>
-            ${bar(bd ? 1 : Math.min(.99, secs(b, d) / (goal(b) * 60)), h.color)}
-            <div class="fo-actions sm">${habitButtons(b, bd)}</div></div>`; }).join('')}</div>`
-        : `<div class="fo-now-meta">${liveTimer(h.id)}<span class="muted">de ${goal(h.id)} min</span></div>${bar(p, h.color)}
-           <div class="fo-actions">${habitButtons(h.id, ok)}${!ok && !sk ? `<button class="fo-btn ghost" onclick="SebasFocus.skip('${h.id}')">Saltar</button>` : ''}</div>`;
-      return `<section class="card fo-habit ${ok ? 'ok' : ''}" style="--c:${h.color}">
+      const p = progress(h, d), ok = p >= 1, s = streak(h), sk = skipped(h.id, d) && !ok;
+      const actions = sk ? `<div class="fo-actions"><button class="fo-btn" onclick="SebasFocus.unskip('${h.id}')">↺ Recuperar</button></div>`
+        : `<div class="fo-actions">${habitButtons(h.id, ok && rec(d)[h.id] === true || ok && !h.hours)}${!ok ? `<button class="fo-btn ghost" onclick="SebasFocus.skip('${h.id}')">Saltar hoy</button>` : ''}</div>`;
+      const body = (h.hours ? klimbBody(h, d, false) : `<div class="fo-now-meta">${liveTimer(h.id)}<span class="muted">de ${goal(h.id)} min</span></div>${bar(p, h.color)}`) + actions;
+      return `<section class="card fo-habit ${ok ? 'ok' : ''} ${sk ? 'skip' : ''}" style="--c:${h.color}">
         <div class="fo-habit-h"><span class="fo-emoji">${h.icon}</span><div class="fo-habit-t"><h2>${esc(h.name)}</h2><small>${ok ? 'Hecho hoy ✓' : sk ? 'Saltado hoy' : esc(h.tip)}</small></div>
           <span class="fo-streak ${s ? 'on' : ''}" title="Racha">🔥 ${s}</span></div>
         ${body}${week(h)}</section>`;
@@ -215,7 +239,7 @@
     const spark = weights.length > 1 ? (() => { const v = weights.map(x => x[1]), lo = Math.min(...v), hi = Math.max(...v), span = hi - lo || 1; return `<svg class="fo-spark" viewBox="0 0 200 50" preserveAspectRatio="none"><polyline fill="none" stroke="#176c7a" stroke-width="2.5" stroke-linejoin="round" points="${v.map((y, i) => (i / (v.length - 1) * 200).toFixed(1) + ',' + (46 - (y - lo) / span * 42).toFixed(1)).join(' ')}"/></svg>`; })() : '';
     const n = MEALS.filter(([t]) => eaten(t)).length;
     let legacy = '';
-    try { legacy = mealsDashboard().replace(/^\s*<section class="card">[\s\S]*?<\/section>/, ''); } catch { legacy = ''; }
+    try { legacy = mealsDashboard().replace(/^\s*<section class="card">[\s\S]*?<\/section>/, '').replace(/<details class="card"><summary>Lista de compra<\/summary>[\s\S]*?<\/details>/, ''); } catch { legacy = ''; }
     return `<div class="fo">
       <section class="fo-stats">
         <div><b>${n}/${MEALS.length}</b><small>comidas</small></div>
@@ -234,8 +258,56 @@
         ${spark}
         <div class="fo-wform"><input id="fo-kg" type="number" inputmode="decimal" step="0.1" min="30" max="250" placeholder="${lastW || 'Tu peso de hoy'}" aria-label="Peso en kg"><span>kg</span><button class="fo-btn primary" onclick="SebasFocus.weigh()">Guardar</button></div>
       </section>
+      ${shopping()}
       ${legacy}
     </div>`;
+  }
+
+  // ── Lista de compra con asistente: "ya tengo huevos, pan y espinacas" ──
+  const norm = x => String(x).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const stem = w => w.replace(/(es|s)$/, '');
+  const STOP = new Set(['de', 'del', 'la', 'el', 'los', 'las', 'un', 'una', 'unos', 'unas', 'con', 'y', 'o', 'gotas', 'pocas', 'al', 'a', 'en', 'para', 'g', 'gr', 'ml', 'kg']);
+  const words = x => norm(x).split(' ').filter(w => w && !STOP.has(w) && !/^\d+$/.test(w)).map(stem);
+  function shopItems() {
+    const seen = new Map();
+    for (const m of dailyFood()) for (const i of m.ingredients || []) { const k = words(i).join(' '); if (k && !seen.has(k)) seen.set(k, {k, name: i}); }
+    return [...seen.values()];
+  }
+  const haveSet = () => new Set(st().have?.[today()] || []);
+  function shopping() {
+    const items = shopItems(), have = haveSet(), missing = items.filter(x => !have.has(x.k));
+    const mic = !!(g.SpeechRecognition || g.webkitSpeechRecognition);
+    return `<section class="card fo-shop"><div class="fo-head"><span class="eyebrow">LISTA DE COMPRA</span><span class="muted fo-small">${missing.length ? `Te faltan ${missing.length} de ${items.length}` : 'Lo tienes todo ✓'}</span></div>
+      <div class="fo-ask"><input id="fo-shop-q" placeholder="Dime qué tienes: «ya tengo huevos, pan y café»" autocomplete="off" onkeydown="if(event.key==='Enter')SebasFocus.shopSay()">
+        ${mic ? '<button class="fo-btn" onclick="SebasFocus.listen()" aria-label="Hablar">🎤</button>' : ''}<button class="fo-btn primary" onclick="SebasFocus.shopSay()">OK</button></div>
+      ${shopMsg ? `<p class="fo-reply">${shopMsg}</p>` : ''}
+      <ul class="fo-shoplist">${[...missing, ...items.filter(x => have.has(x.k))].map(x => `<li class="${have.has(x.k) ? 'ok' : ''}"><button onclick="SebasFocus.toggleHave('${esc(x.k)}')"><span>${have.has(x.k) ? '✓' : ''}</span>${esc(x.name)}</button></li>`).join('')}</ul>
+      ${have.size ? '<button class="fo-link" onclick="SebasFocus.resetShop()">Empezar la lista de nuevo</button>' : ''}</section>`;
+  }
+  let shopMsg = '';
+  // Entiende "ya tengo…", "compré…", "me falta / no tengo…" y listas con comas o "y".
+  function shopParse(text) {
+    const items = shopItems(), have = haveSet(), got = [], lost = [];
+    const rest = norm(text);
+    const segs = [];
+    const re = /\b(no tengo|me faltan?|faltan?|sin)\b/g; let m, last = 0, neg = false;
+    while ((m = re.exec(rest))) { segs.push({t: rest.slice(last, m.index), neg}); neg = true; last = m.index + m[0].length; }
+    segs.push({t: rest.slice(last), neg});
+    for (const sg of segs) {
+      for (const chunk of sg.t.split(/,|\by\b|\be\b|\btambien\b|\bya tengo\b|\btengo\b|\bcompre\b|\bhay\b/)) {
+        const w = words(chunk); if (!w.length) continue;
+        for (const it of items) {
+          const iw = it.k.split(' ');
+          if (w.some(x => x.length > 2 && iw.includes(x))) (sg.neg ? lost : got).push(it);
+        }
+      }
+    }
+    const s = st(), d = today(); s.have ||= {}; const set = new Set(s.have[d] || []);
+    got.forEach(x => set.add(x.k)); lost.forEach(x => set.delete(x.k)); s.have[d] = [...set]; save(s);
+    const left = items.filter(x => !set.has(x.k)).map(x => x.name);
+    const uniq = l => [...new Set(l.map(x => x.name))];
+    shopMsg = (got.length ? `✓ Marcado: ${esc(uniq(got).join(', '))}. ` : '') + (lost.length ? `↺ Lo vuelvo a poner: ${esc(uniq(lost).join(', '))}. ` : '')
+      + (!got.length && !lost.length ? 'No he encontrado eso en la lista de hoy. ' : '') + (left.length ? `Te faltan ${left.length}: <b>${esc(left.slice(0, 5).join(', '))}${left.length > 5 ? '…' : ''}</b>` : '<b>Ya lo tienes todo.</b>');
   }
 
   // ── MÁS ───────────────────────────────────────────────────────────────
@@ -265,6 +337,7 @@
     const app = document.getElementById('app'), title = document.querySelector('header h1');
     if (title) title.textContent = sc[1];
     if (app) app.innerHTML = sc[0]();
+    if (tab === 'hoy' || tab === 'habitos') loadAct(false);
   };
 
   const haptic = () => { try { navigator.vibrate?.(12); } catch { /* sin vibración */ } };
@@ -274,7 +347,21 @@
     pause(id) { haptic(); if (activeTrack?.id === id) commitTrack(); view(activeTab, true); },
     complete(id) { haptic(); keep(() => HabitSwipe.complete(id)); },
     undo(id) { keep(() => HabitFocus.set(id, false)); },
-    skip(id) { keep(() => DailyActions.skip(id)); },
+    skip(id) { haptic(); if (activeTrack?.id === id) commitTrack(); const s = st(), d = today(); s.skip ||= {}; s.skip[d] ||= {}; s.skip[d][id] = true; save(s); view(activeTab, true); },
+    unskip(id) { const s = st(), d = today(); if (s.skip?.[d]) delete s.skip[d][id]; save(s); try { const r = DailyActions.records(); if (r[d]) { delete r[d][id]; writeStore('sebasSkippedHabitsV1', r); } } catch { /* nada */ } view(activeTab, true); },
+    refresh() { loadAct(true); },
+    shopSay() { const q = document.getElementById('fo-shop-q')?.value || ''; if (!q.trim()) return; shopParse(q); view(activeTab, true); },
+    toggleHave(k) { const s = st(), d = today(); s.have ||= {}; const set = new Set(s.have[d] || []); set.has(k) ? set.delete(k) : set.add(k); s.have[d] = [...set]; save(s); shopMsg = ''; view(activeTab, true); },
+    resetShop() { const s = st(); if (s.have) delete s.have[today()]; save(s); shopMsg = ''; view(activeTab, true); },
+    listen() {
+      const R = g.SpeechRecognition || g.webkitSpeechRecognition; if (!R) return;
+      const r = new R(); r.lang = 'es-ES'; r.interimResults = false;
+      shopMsg = '🎤 Te escucho…'; view(activeTab, true);
+      r.onresult = e => { const t = e.results[0][0].transcript; shopParse(t); shopMsg = '«' + esc(t) + '» → ' + shopMsg; view(activeTab, true); };
+      r.onerror = () => { shopMsg = 'No te he entendido. Prueba a escribirlo.'; view(activeTab, true); };
+      r.start();
+    },
+    _shopParse: shopParse, _shopItems: shopItems,
     eat(type) {
       haptic();
       if (MAIN.includes(type)) return keep(() => HabitFocus.set(type, !eaten(type)));
