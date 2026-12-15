@@ -176,7 +176,7 @@
     } else {
       now = `<section class="card fo-now fo-win"><span class="eyebrow">HÁBITOS DE HOY</span><h2>Todo hecho 🎉</h2><p class="muted">Has cumplido tus hábitos. Mañana, a por otra.</p></section>`;
     }
-    return `<div class="fo">${fresh() ? `<section class="card fo-restore"><b>¿Acabas de volver a instalar la app?</b><p class="muted">Recupera tus hábitos, comida y finanzas con la copia que guardaste.</p><div class="fo-actions"><button class="fo-btn primary" onclick="SebasFocus.restore()">Restaurar copia</button><button class="fo-btn ghost" onclick="SebasFocus.noRestore()">No</button></div><p class="fo-reply" id="fo-bk-msg" hidden></p></section>` : ''}
+    return `<div class="fo">
       <section class="fo-hero">
         <div class="fo-hero-l"><span class="fo-hello">${hello}, Sebas</span><h2>${score >= 100 ? 'Día perfecto' : score >= 60 ? 'Vas muy bien' : score > 0 ? 'Sigue sumando' : 'Empieza fuerte'}</h2>
           <div class="fo-pills">
@@ -465,15 +465,6 @@
       ${row('📅', 'Agenda', connected ? 'Google Calendar conectado' : 'Conecta Google Calendar', "view('calendario')")}
       ${row('🗂️', 'Historial', 'Corrige hábitos de días anteriores', 'SebasFocus.fixDay()')}
       ${row('⚙️', 'Ajustes', 'Objetivos y calendario', "view('ajustes')")}
-    </section>
-    <section class="card fo-iconcard"><span class="eyebrow">CAMBIAR EL ICONO DE LA APP</span>
-      <p class="muted">El iPhone guarda el icono del día que añadiste la app. Para ver el logo nuevo hay que quitarla y volver a añadirla, y al quitarla el iPhone borra sus datos. Antes, guarda una copia:</p>
-      <ol class="fo-steps"><li><button class="fo-btn primary" onclick="SebasFocus.backup()">1 · Copiar mis datos</button></li>
-      <li>Mantén pulsado el icono de SEBAS OS → <b>Eliminar app</b>.</li>
-      <li>Abre en Safari <b>sebastiansalas01.github.io/sebas-os</b> → Compartir → <b>Añadir a pantalla de inicio</b>.</li>
-      <li>Abre la app nueva y pulsa <b>Restaurar copia</b>.</li></ol>
-      <div class="fo-actions"><button class="fo-btn ghost" onclick="SebasFocus.restore()">Restaurar copia</button></div>
-      <p class="fo-reply" id="fo-bk-msg" hidden></p>
     </section></div>`;
   }
 
