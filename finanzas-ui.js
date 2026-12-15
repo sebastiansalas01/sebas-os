@@ -168,7 +168,8 @@
       return {who: f.who, key, cat: f.cat, amount: e?.amount != null ? e.amount : -Math.round(f.eur * 100) / 100, dia: f.dia, date: f.dia ? nextDate(f.dia, todayStr()) : '',
         orig: f.currency !== 'EUR' && !f.calculado ? `${f.amount} ${f.currency}` : '', note: f.nota || '', fijo: true, presupuesto: !!f.presupuesto, calculado: !!f.calculado, fuente: f.fuente || '', editado: !!e};
     });
-    S.ui.upList = [...ins, ...fijos];
+    const outs = list.filter(x => !x.fijo && x.amount < 0);
+    S.ui.upList = [...ins, ...outs, ...fijos];
     const totIn = ins.reduce((n, x) => n + x.amount, 0);
     const pencil = (x, who) => `<button class="fz-edit" onclick="SebasFinanzasUI.whatIs(${S.ui.upList.indexOf(x)})" aria-label="Corregir ${esc(who)}"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>`;
     const inRow = x => `<div class="fz-up in"><span class="fz-ico" style="--c:#249887">💶</span>
@@ -184,6 +185,7 @@
         <div class="fz-in-add"><button class="fz-chip on" onclick="SebasFinanzasUI.addNext('in')">+ Cobro</button></div>
         ${S.ui.adding === 'in' ? addForm('in') : ''}
       </section>
+      ${outs.length ? `<section class="card fz-cats"><div class="fz-head"><h2>Pendiente de pagar</h2></div>${outs.map(x => `<div class="fz-up"><span class="fz-ico" style="--c:#e6a23b">🧾</span><span class="fz-cn"><b>${esc(x.who)}</b><small>${dayName(x.date)}</small></span><b>${eur(x.amount)}</b>${pencil(x, x.who)}</div>`).join('')}</section>` : ''}
       ${S.ui.what != null && S.ui.upList[S.ui.what] ? whatSheet(S.ui.upList[S.ui.what]) : S.ui.sentWhat ? `<p class="fz-ok">✓ ${esc(S.ui.sentWhat)}</p>` : ''}
       <div class="fz-fixed2">${boxes.map(b => `<section class="card"><span class="eyebrow">GASTOS FIJOS MENSUALES<br>${b.name.toUpperCase()}</span><b class="fz-fx-tot">${eur(-b.tot)}</b><small class="muted">al mes</small></section>`).join('')}</div>
       ${boxes.map(b => `<section class="card fz-cats"><div class="fz-head"><h2>Fijos ${b.name === "KLIMB" ? "KLIMB" : "personales"}</h2>${b.name === 'Personales' ? `<button class="fz-chip on fz-chip-out" onclick="SebasFinanzasUI.addNext('out')">+ Pago</button>` : ''}</div>

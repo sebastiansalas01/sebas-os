@@ -144,7 +144,11 @@ export async function build({statePath = DEFAULT_STATE, fetcher = fetch} = {}) {
     habitual: await readJson(resolve(CONFIG, 'habitual.json'), {}),
     descartados: (await readJson(resolve(CONFIG, 'descartados.json'), [])).map(String),
     proximos: [...(kl.cobro ? [kl.cobro] : []), ...(await readJson(resolve(CONFIG, 'proximos.json'), []))
-      .filter(x => !(kl.cobro && /^shopify/i.test(x.who)))].filter(x => x && x.who && (Number(x.amount) || x.porConfirmar) && /^\d{4}-\d{2}-\d{2}$/.test(x.date)),
+      .filter(x => !(kl.cobro && /^shopify/i.test(x.who)))
+      // Si ya llegó o ya se pagó (movimiento parecido ±6 días, mismo sentido), se quita solo.
+      .filter(x => !(x.match && rows.some(r => r.eur != null && Math.sign(r.eur) === Math.sign(Number(x.amount) || 1)
+        && (r.merchant + ' ' + r.key).toLowerCase().includes(String(x.match).toLowerCase())
+        && Math.abs(Date.parse(r.date) - Date.parse(x.date)) <= 6 * 864e5)))].filter(x => x && x.who && (Number(x.amount) || x.porConfirmar) && /^\d{4}-\d{2}-\d{2}$/.test(x.date)),
     rows,
   };
   await writeJson(resolve(DATA, 'ledger.json'), out);
