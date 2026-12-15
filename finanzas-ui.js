@@ -135,6 +135,7 @@
       const recent = list.filter(r => r.date >= addDays(last.date, -gap * 2 - 3));
       const amount = recent.reduce((n, r) => n + r.eur, 0) / Math.max(1, new Set(recent.map(r => r.date)).size);
       if (last.date < addDays(todayStr(), -(gap * 2 + 7))) continue; // dejó de repetirse
+      if (!income && scoped.some(r => r.key === r0.key && r.eur > 0 && r.date >= last.date)) continue; // te lo devolvieron: cancelado
       let next = addDays(last.date, Math.round(gap));
       while (next < addDays(todayStr(), -3)) next = addDays(next, Math.round(gap));
       if (next > addDays(todayStr(), 35)) continue;
