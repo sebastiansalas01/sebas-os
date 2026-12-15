@@ -173,3 +173,4 @@ html body .fz .fz-chip.fz-chip-out{background:#e6a23b!important;border-color:#e6
 .fz-in-add{margin-top:8px;text-align:right}
 .fz-fixed2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.fz-fixed2 .card{margin:0}
 .fz-fixed2 .eyebrow{font-size:10px;line-height:1.3}.fz-fx-tot{display:block;font-size:22px;margin-top:6px}
+.fz-fixed2 .fz-fx-all{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;padding:12px 16px}.fz-fx-all b{font-size:18px}

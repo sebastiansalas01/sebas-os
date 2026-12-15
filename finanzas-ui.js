@@ -187,7 +187,8 @@
       </section>
       ${outs.length ? `<section class="card fz-cats"><div class="fz-head"><h2>Pendiente de pagar</h2></div>${outs.map(x => `<div class="fz-up"><span class="fz-ico" style="--c:#e6a23b">🧾</span><span class="fz-cn"><b>${esc(x.who)}</b><small>${dayName(x.date)}</small></span><b>${eur(x.amount)}</b>${pencil(x, x.who)}</div>`).join('')}</section>` : ''}
       ${S.ui.what != null && S.ui.upList[S.ui.what] ? whatSheet(S.ui.upList[S.ui.what]) : S.ui.sentWhat ? `<p class="fz-ok">✓ ${esc(S.ui.sentWhat)}</p>` : ''}
-      <div class="fz-fixed2">${boxes.map(b => `<section class="card"><span class="eyebrow">GASTOS FIJOS MENSUALES<br>${b.name.toUpperCase()}</span><b class="fz-fx-tot">${eur(-b.tot)}</b><small class="muted">al mes</small></section>`).join('')}</div>
+      <div class="fz-fixed2">${boxes.map(b => `<section class="card"><span class="eyebrow">GASTOS FIJOS MENSUALES<br>${b.name.toUpperCase()}</span><b class="fz-fx-tot">${eur(-b.tot)}</b><small class="muted">al mes</small></section>`).join('')}
+        <section class="card fz-fx-all"><span class="eyebrow">GASTO FIJO TOTAL</span><b>${eur(-boxes.reduce((n, b) => n + b.tot, 0))}<small class="muted"> al mes</small></b></section></div>
       ${boxes.map(b => `<section class="card fz-cats"><div class="fz-head"><h2>Fijos ${b.name === "KLIMB" ? "KLIMB" : "personales"}</h2>${b.name === 'Personales' ? `<button class="fz-chip on fz-chip-out" onclick="SebasFinanzasUI.addNext('out')">+ Pago</button>` : ''}</div>
         ${b.name === 'Personales' && S.ui.adding === 'out' ? addForm('out') : ''}${b.l.map(fxRow).join('') || '<p class="muted">Ninguno.</p>'}</section>`).join('')}`;
   }
