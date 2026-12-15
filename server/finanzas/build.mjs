@@ -97,6 +97,26 @@ async function klimbInfo(rows) {
   return {fijos, cobro};
 }
 
+// Fijos que salen de tu gasto real: media mensual de los últimos 90 días.
+// {media: {cat}} → todo lo de esa categoría, sin compras sueltas de más de 150 €.
+// {media: {key, excluir}} → los pagos a ese comercio, sin los de importe `excluir` (p. ej. el alquiler).
+function withMedia(x, rows) {
+  if (!x.media) return x;
+  const since = new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10);
+  const l = rows.filter(r => r.date >= since && r.eur < 0 && !r.parent || (r.parent && x.media.cat && r.date >= since && r.eur < 0));
+  let total = 0, n = 0;
+  if (x.media.cat) {
+    for (const r of l) if (r.cat === x.media.cat && !(r.eur < -150 && !r.parent)) total -= r.eur;
+    for (const r of rows) if (r.date >= since && r.cat === x.media.cat && r.eur > 0) total -= r.eur; // devoluciones
+    const first = rows.filter(r => r.date >= since).map(r => r.date).sort()[0] || since;
+    n = Math.max(1, (Date.now() - Date.parse(first)) / (30.4 * 864e5));
+  } else {
+    const p = l.filter(r => r.key === x.media.key && Math.abs(r.amount) !== x.media.excluir);
+    total = p.reduce((a, r) => a - r.eur, 0); n = Math.max(1, p.length);
+  }
+  return {...x, amount: Math.round(total / n * 100) / 100, currency: 'EUR', calculado: true};
+}
+
 export async function build({statePath = DEFAULT_STATE, fetcher = fetch} = {}) {
   const state = await readJson(statePath, {transactions: {}, accounts: {}});
   const learned = await readJson(resolve(CONFIG, 'learned.json'), {});
@@ -116,7 +136,8 @@ export async function build({statePath = DEFAULT_STATE, fetcher = fetch} = {}) {
     // Cobros/pagos confirmados que guardas en privado (~/.config/sebas-os/finanzas/proximos.json).
     // Tus pagos fijos de verdad (lista privada en ~/.config/sebas-os/finanzas/fijos.json), ya en euros.
     fijos: [...kl.fijos, ...(await readJson(resolve(CONFIG, 'fijos.json'), []))
-      .filter(x => !kl.fijos.some(k => k.who.toLowerCase() === String(x.who).toLowerCase()))].filter(x => x && x.who && Number(x.amount) > 0 && x.dia >= 1 && x.dia <= 31).map(x => {
+      .filter(x => !kl.fijos.some(k => k.who.toLowerCase() === String(x.who).toLowerCase()))].map(x => withMedia(x, rows))
+      .filter(x => x && x.who && Number(x.amount) > 0 && (x.presupuesto || (x.dia >= 1 && x.dia <= 31))).map(x => {
       const today = new Date().toISOString().slice(0, 10);
       return {...x, eur: x.currency === 'EUR' ? Number(x.amount) : (F.toEur(Number(x.amount), x.currency, today, r) ?? null)};
     }),

@@ -72,7 +72,12 @@
   const ico = cat => `<span class="fz-ico" style="--c:${catColor(cat)}">${F.BY_ID[cat]?.icon || '•'}</span>`;
   const monthsBack = (m, n) => { const out = []; let [y, mo] = m.split('-').map(Number); for (let i = 0; i < n; i++) { mo--; if (!mo) { mo = 12; y--; } out.push(y + '-' + String(mo).padStart(2, '0')); } return out; };
   const curMonth = () => new Date().toISOString().slice(0, 7);
-  const budgets = () => get(K.budget, {});
+  // Presupuestos: los topes de tus fijos (súper, comer fuera, transporte) y encima lo que cambies en el móvil.
+  const budgets = () => {
+    const base = {};
+    for (const f of S.data?.fijos || []) if (f.presupuesto && f.eur > 0) base[F.canon ? F.canon(f.cat) : f.cat] = Math.round(f.eur);
+    return {...base, ...get(K.budget, {})};
+  };
 
   // Las comisiones de Wise se muestran dentro de su pago, no como líneas sueltas.
   function fold(list, all) {
@@ -137,7 +142,7 @@
     const off = new Set([...get(K.nopago, []), ...(S.data?.descartados || [])]);
     for (const f of S.data?.fijos || []) {
       const key = 'fijo:' + f.who;
-      if (off.has(key) || f.eur == null) continue;
+      if (off.has(key) || f.eur == null || !f.dia) continue;
       // Si ya lo pagaste este ciclo (movimiento parecido en los últimos 20 días), toca el siguiente.
       const paid = f.key ? scoped.filter(r => r.key === f.key && r.eur < 0 && r.date > addDays(today, -20)).sort((a, b) => b.date.localeCompare(a.date))[0] : null;
       let d = nextDate(f.dia, paid ? addDays(paid.date, 5) : today);
@@ -157,14 +162,19 @@
   function nextTab(scoped) {
     const list = upcoming(scoped), now = balanceNow();
     const ins = list.filter(x => x.amount > 0 || (x.porConfirmar && x.key.startsWith('conf:')));
-    const seen = new Set(), fijos = list.filter(x => x.fijo && !seen.has(x.who) && seen.add(x.who));
+    const ed = get(K.edits, {}), off = new Set([...get(K.nopago, []), ...(S.data?.descartados || [])]);
+    const fijos = (S.data?.fijos || []).filter(f => f.eur != null && !off.has('fijo:' + f.who)).map(f => {
+      const key = 'fijo:' + f.who, e = ed[key];
+      return {who: f.who, key, cat: f.cat, amount: e?.amount != null ? e.amount : -Math.round(f.eur * 100) / 100, dia: f.dia, date: f.dia ? nextDate(f.dia, todayStr()) : '',
+        orig: f.currency !== 'EUR' && !f.calculado ? `${f.amount} ${f.currency}` : '', note: f.nota || '', fijo: true, presupuesto: !!f.presupuesto, calculado: !!f.calculado, fuente: f.fuente || '', editado: !!e};
+    });
     S.ui.upList = [...ins, ...fijos];
     const totIn = ins.reduce((n, x) => n + x.amount, 0);
     const pencil = (x, who) => `<button class="fz-edit" onclick="SebasFinanzasUI.whatIs(${S.ui.upList.indexOf(x)})" aria-label="Corregir ${esc(who)}"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>`;
     const inRow = x => `<div class="fz-up in"><span class="fz-ico" style="--c:#249887">💶</span>
       <span class="fz-cn"><b>${esc(x.who)}</b><small>${x.fechaAprox ? 'hacia el ' : ''}${dayName(x.date)}</small></span>
       ${x.porConfirmar ? '<b class="fz-tbd">por confirmar</b>' : `<b class="pos">${eur(x.amount, true)}</b>`}${pencil(x, x.who)}</div>`;
-    const fxRow = x => `<div class="fz-up">${ico(x.cat)}<span class="fz-cn"><b>${esc(x.who)}</b><small>día ${x.dia}${x.orig ? ' · ' + esc(x.orig) : ''}</small></span><b>${eur(x.amount)}</b>${pencil(x, x.who)}</div>`;
+    const fxRow = x => `<div class="fz-up">${ico(x.cat)}<span class="fz-cn"><b>${esc(x.who)}</b><small>${x.presupuesto ? (x.calculado ? 'media al mes' : 'tope al mes') : (x.calculado ? 'media · ' : '') + 'día ' + x.dia}${x.orig ? ' · ' + esc(x.orig) : ''}</small></span><b>${eur(x.amount)}</b>${pencil(x, x.who)}</div>`;
     const box = (g, name) => { const l = fijos.filter(x => (x.cat || '').startsWith(g + '.')); return {l, name, tot: l.reduce((n, x) => n - x.amount, 0)}; };
     const boxes = [box('personal', 'Personales'), box('klimb', 'KLIMB')];
     return `<section class="card fz-forecast">
@@ -183,12 +193,13 @@
   // Ventana del lápiz: qué es, de dónde sale y cómo corregirlo.
   function whatSheet(x) {
     const why = x.habitual ? `<p>Es lo que sueles gastar al mes en ${x.k === 'klimb' ? 'KLIMB (anuncios, producto, herramientas)' : 'tu día a día (súper, comer fuera, transporte, compras…)'}, ${x.editado ? 'según la cifra que pusiste tú' : 'calculado con tus últimos 60 días sin pagos fijos, sin pagos a personas y sin compras sueltas de más de 150 €'}. Pon tu cifra si no te cuadra.</p>`
+      : x.presupuesto ? `<p>${esc(x.note || 'Presupuesto mensual.')}</p><p class="muted">Cuenta como gasto fijo del mes y es también tu presupuesto en la pestaña Presupuestos.</p>`
       : x.fijo ? `<p>Es uno de tus <b>pagos fijos</b>${x.fuente === 'KLIMB' ? ' de <b>KLIMB</b> (sale de la app de KLIMB y se actualiza solo)' : ''}: se paga el día ${x.dia} de cada mes${x.orig ? ` (${esc(x.orig)}, al cambio de hoy)` : ''}.${x.paid ? ` El último lo pagaste el ${dayName(x.paid)}.` : ''}</p>${x.note ? `<p class="muted">${esc(x.note)}</p>` : ''}`
       : x.confirmed ? `<p><b>${x.fechaAprox ? 'Importe confirmado' : 'Confirmado'}</b>${x.fuente ? ' por ' + esc(x.fuente) : ''}${x.fechaAprox ? '; la fecha es aproximada (según cada cuánto te paga Shopify)' : ''}. Se actualiza solo.</p>${x.note ? `<p class="muted">${esc(x.note)}</p>` : ''}`
       : `<p>Lo <b>añadiste tú</b> a mano.</p>${x.note ? `<p class="muted">${esc(x.note)}</p>` : ''}`;
     return `<div class="fz-sheet-bg" onclick="SebasFinanzasUI.whatIs(null)"></div>
     <div class="fz-sheet" role="dialog" aria-modal="true" aria-label="Corregir ${esc(x.who)}">
-      <div class="fz-sheet-h"><div><small>${x.habitual ? 'AL MES' : (x.amount > 0 ? 'COBRO' : 'PAGO') + ' · ' + dayName(x.date)}</small><h3>${esc(x.who)}</h3></div><b class="${x.amount > 0 ? 'pos' : ''}">${x.habitual ? eur(-x.mes) : eur(x.amount, true)}</b></div>
+      <div class="fz-sheet-h"><div><small>${x.habitual || !x.date ? 'AL MES' : (x.amount > 0 ? 'COBRO' : 'PAGO') + ' · ' + dayName(x.date)}</small><h3>${esc(x.who)}</h3></div><b class="${x.amount > 0 ? 'pos' : ''}">${x.habitual ? eur(-x.mes) : eur(x.amount, true)}</b></div>
       ${why}
       ${S.ui.sentWhat ? `<p class="fz-ok">✓ ${esc(S.ui.sentWhat)}</p>` : `
       <div class="fz-fixbox">

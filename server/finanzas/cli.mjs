@@ -77,7 +77,7 @@ try {
         for (const x of nuevas) {
           if (x.tipo !== 'corregir' || (x.importe == null && !x.fecha)) continue;
           const f = x.key.startsWith('fijo:') && fijos.find(y => 'fijo:' + y.who === x.key);
-          if (f && x.importe != null) Object.assign(f, {amount: Math.abs(x.importe), currency: 'EUR'});
+          if (f && x.importe != null) { Object.assign(f, {amount: Math.abs(x.importe), currency: 'EUR'}); delete f.media; }
           const p = x.key.startsWith('conf:') && prox.find(y => 'conf:' + y.who === x.key);
           if (p) { if (x.importe != null) { p.amount = x.importe; delete p.porConfirmar; } if (x.fecha) p.date = x.fecha; }
           if (x.key.startsWith('hab:') && x.importe != null) { const hp = resolve(CONFIG, 'habitual.json'), h = await readJson(hp, {}); h[x.key.slice(4)] = Math.abs(x.importe); await writeFile(hp, JSON.stringify(h, null, 2), {mode: 0o600}); }
