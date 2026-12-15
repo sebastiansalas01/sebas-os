@@ -155,41 +155,29 @@
   const balanceNow = () => (S.data?.accounts || []).reduce((n, a) => n + (a.eur || 0), 0);
 
   function nextTab(scoped) {
-    const list = upcoming(scoped), now = balanceNow(), hab = habitual(scoped);
-    S.ui.upList = [...list, ...hab];
-    const t = todayStr(), e1 = eomOf(t), e2 = eomOf(t, 1);
-    const daily = hab.reduce((n, h) => n + h.mes, 0) / 30;
-    const daysTo = d => Math.max(0, (Date.parse(d) - Date.parse(t)) / 864e5);
-    const at = d => now + list.filter(x => x.date <= d).reduce((n, x) => n + x.amount, 0) - daily * daysTo(d);
-    let low = {v: now, d: t};
-    const withRun = list.map(x => { const run = at(x.date); if (run < low.v) low = {v: run, d: x.date}; return {...x, run}; });
-    if (at(e2) < low.v) low = {v: at(e2), d: e2};
-    const nm = list.filter(x => x.date > e1 && x.date <= e2);
-    const ins = nm.filter(x => x.amount > 0).reduce((n, x) => n + x.amount, 0), fixed = nm.filter(x => x.amount < 0).reduce((n, x) => n + x.amount, 0);
-    const idx = x => S.ui.upList.indexOf(x);
-    const pencil = (i, who) => `<button class="fz-edit" onclick="SebasFinanzasUI.whatIs(${i})" aria-label="Corregir ${esc(who)}"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>`;
-    const row = x => `<div class="fz-up ${x.amount > 0 ? 'in' : ''}">${x.fijo ? ico(x.cat) : `<span class="fz-ico" style="--c:${x.amount > 0 ? '#249887' : '#e6a23b'}">${x.amount > 0 ? '💶' : '🧾'}</span>`}
-      <span class="fz-cn"><b>${esc(x.who)}</b><small>${x.fechaAprox ? 'hacia el ' : ''}${dayName(x.date)}${x.orig ? ' · ' + esc(x.orig) : ''}${x.fuente === 'KLIMB' || x.fuente === 'la app de KLIMB' ? ' · KLIMB' : ''}</small><small class="fz-run">quedas en ~${eur(x.run)}</small></span>
-      ${x.porConfirmar ? '<b class="fz-tbd">por confirmar</b>' : `<b class="${x.amount > 0 ? 'pos' : ''}">${eur(x.amount, true)}</b>`}
-      ${pencil(list.indexOf(x), x.who)}</div>`;
-    const habRow = h => `<div class="fz-up"><span class="fz-ico" style="--c:${h.k === 'klimb' ? '#e6a23b' : '#176c7a'}">${h.k === 'klimb' ? '🚀' : '🧺'}</span>
-      <span class="fz-cn"><b>${esc(h.who)}</b><small>${h.editado ? 'puesto por ti' : 'media de tus últimos 60 días'}</small></span>
-      <b>${eur(-h.mes)}<small class="fz-permes">/mes</small></b>${pencil(idx(h), h.who)}</div>`;
+    const list = upcoming(scoped), now = balanceNow();
+    const ins = list.filter(x => x.amount > 0 || (x.porConfirmar && x.key.startsWith('conf:')));
+    const seen = new Set(), fijos = list.filter(x => x.fijo && !seen.has(x.who) && seen.add(x.who));
+    S.ui.upList = [...ins, ...fijos];
+    const totIn = ins.reduce((n, x) => n + x.amount, 0);
+    const pencil = (x, who) => `<button class="fz-edit" onclick="SebasFinanzasUI.whatIs(${S.ui.upList.indexOf(x)})" aria-label="Corregir ${esc(who)}"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>`;
+    const inRow = x => `<div class="fz-up in"><span class="fz-ico" style="--c:#249887">💶</span>
+      <span class="fz-cn"><b>${esc(x.who)}</b><small>${x.fechaAprox ? 'hacia el ' : ''}${dayName(x.date)}</small></span>
+      ${x.porConfirmar ? '<b class="fz-tbd">por confirmar</b>' : `<b class="pos">${eur(x.amount, true)}</b>`}${pencil(x, x.who)}</div>`;
+    const fxRow = x => `<div class="fz-up">${ico(x.cat)}<span class="fz-cn"><b>${esc(x.who)}</b><small>día ${x.dia}${x.orig ? ' · ' + esc(x.orig) : ''}</small></span><b>${eur(x.amount)}</b>${pencil(x, x.who)}</div>`;
+    const box = (g, name) => { const l = fijos.filter(x => (x.cat || '').startsWith(g + '.')); return {l, name, tot: l.reduce((n, x) => n - x.amount, 0)}; };
+    const boxes = [box('personal', 'Personales'), box('klimb', 'KLIMB')];
     return `<section class="card fz-forecast">
-        <span class="eyebrow">PREVISIÓN DE SALDO</span>
-        <div class="fz-fc-main"><div><small>Hoy</small><b>${eur(now)}</b></div><span>→</span><div><small>Fin de ${MES(e1)}</small><b>${eur(at(e1))}</b></div><span>→</span><div><small>Fin de ${MES(e2)}</small><b>${eur(at(e2))}</b></div></div>
-        <div class="fz-fc-break"><small>En ${MES(e2)}:</small>
-          <div><span>Entra</span><b class="pos">${eur(ins, true)}</b></div>
-          <div><span>Pagos fijos</span><b>${eur(fixed)}</b></div>
-          ${hab.map(h => `<div><span>${esc(h.who)}</span><b>${eur(-h.mes)}</b></div>`).join('')}
-          <div class="tot"><span>Te queda ese mes</span><b class="${ins + fixed - hab.reduce((n, h) => n + h.mes, 0) >= 0 ? 'pos' : 'neg'}">${eur(ins + fixed - hab.reduce((n, h) => n + h.mes, 0), true)}</b></div></div>
-        ${list.some(x => x.porConfirmar) ? `<p class="fz-warn">Falta la cifra de: ${esc(list.filter(x => x.porConfirmar).map(x => x.who).join(', '))}. No cuenta hasta que la pongas con ✏️.</p>` : ''}
-        <p class="muted fz-small">${low.v < now ? `Punto más bajo: <b>${eur(low.v)}</b> el ${dayName(low.d)}. ` : ''}Saldo de tus cuentas de Wise + cobros − pagos fijos − tu gasto habitual. Los pagos a personas y las compras sueltas grandes no se prevén.</p>
+        <span class="eyebrow">TE VA A ENTRAR</span>
+        <div class="fz-in-big"><b class="pos">${eur(totIn, true)}</b><small>Saldo hoy ${eur(now)} · con lo que entra ${eur(now + totIn)}</small></div>
+        ${ins.map(inRow).join('') || '<p class="muted">Nada pendiente de cobro.</p>'}
+        <div class="fz-in-add"><button class="fz-chip on" onclick="SebasFinanzasUI.addNext('in')">+ Cobro</button></div>
+        ${S.ui.adding === 'in' ? addForm('in') : ''}
       </section>
       ${S.ui.what != null && S.ui.upList[S.ui.what] ? whatSheet(S.ui.upList[S.ui.what]) : S.ui.sentWhat ? `<p class="fz-ok">✓ ${esc(S.ui.sentWhat)}</p>` : ''}
-      <section class="card fz-cats"><div class="fz-head"><h2>Calendario</h2><div><button class="fz-chip on" onclick="SebasFinanzasUI.addNext('in')">+ Cobro</button> <button class="fz-chip on fz-chip-out" onclick="SebasFinanzasUI.addNext('out')">+ Pago</button></div></div>
-        ${S.ui.adding ? addForm(S.ui.adding) : ''}${withRun.map(row).join('') || '<p class="muted">Nada previsto.</p>'}</section>
-      <section class="card fz-cats"><div class="fz-head"><h2>Gasto del día a día</h2></div>${hab.map(habRow).join('')}</section>`;
+      <div class="fz-fixed2">${boxes.map(b => `<section class="card"><span class="eyebrow">GASTOS FIJOS MENSUALES<br>${b.name.toUpperCase()}</span><b class="fz-fx-tot">${eur(-b.tot)}</b><small class="muted">al mes</small></section>`).join('')}</div>
+      ${boxes.map(b => `<section class="card fz-cats"><div class="fz-head"><h2>Fijos ${b.name === "KLIMB" ? "KLIMB" : "personales"}</h2>${b.name === 'Personales' ? `<button class="fz-chip on fz-chip-out" onclick="SebasFinanzasUI.addNext('out')">+ Pago</button>` : ''}</div>
+        ${b.name === 'Personales' && S.ui.adding === 'out' ? addForm('out') : ''}${b.l.map(fxRow).join('') || '<p class="muted">Ninguno.</p>'}</section>`).join('')}`;
   }
 
   // Ventana del lápiz: qué es, de dónde sale y cómo corregirlo.

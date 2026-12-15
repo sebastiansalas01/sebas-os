@@ -168,3 +168,8 @@ html body .fz .fz-chip.fz-chip-out{background:#e6a23b!important;border-color:#e6
 .fz-permes{font-size:11px;color:var(--muted);margin-left:2px}
 .fz-up .fz-cn small{white-space:normal}
 .fz-fc-main div:nth-child(3) b{font-size:17px}
+
+.fz-in-big{margin:8px 0 6px}.fz-in-big b{display:block;font-size:30px}.fz-in-big small{color:var(--muted);font-size:13px}
+.fz-in-add{margin-top:8px;text-align:right}
+.fz-fixed2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.fz-fixed2 .card{margin:0}
+.fz-fixed2 .eyebrow{font-size:10px;line-height:1.3}.fz-fx-tot{display:block;font-size:22px;margin-top:6px}
