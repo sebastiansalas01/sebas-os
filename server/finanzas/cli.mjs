@@ -9,6 +9,7 @@ import {spawnSync} from 'node:child_process';
 import {resolve, dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {F, CONFIG, build, absorb, readJson} from './build.mjs';
+import {writeFile} from 'node:fs/promises';
 import {exportKlimb} from './klimb.mjs';
 import {actividad} from './actividad.mjs';
 
@@ -60,6 +61,23 @@ try {
     const pending = await call('/api/finanzas/correcciones');
     const learned = await absorb(pending);
     if (pending.length) await call('/api/finanzas/correcciones?hasta=' + Math.max(...pending.map(p => p.at)), {method: 'DELETE'});
+    // 1b. Peticiones de corrección de "próximos pagos" → bandeja privada para que Claude las revise.
+    let pets = 0;
+    try {
+      const nuevas = await call('/api/finanzas/peticiones');
+      if (nuevas.length) {
+        const bandeja = resolve(CONFIG, 'peticiones.json'), descPath = resolve(CONFIG, 'descartados.json');
+        const prev = await readJson(bandeja, []);
+        await writeFile(bandeja, JSON.stringify([...prev, ...nuevas.map(x => ({...x, estado: 'pendiente'}))], null, 2), {mode: 0o600});
+        const desc = new Set(await readJson(descPath, []));
+        for (const x of nuevas) if (x.tipo === 'descartar' && x.key) desc.add(x.key);
+        await writeFile(descPath, JSON.stringify([...desc], null, 2), {mode: 0o600});
+        await call('/api/finanzas/peticiones?hasta=' + Math.max(...nuevas.map(x => x.at)), {method: 'DELETE'});
+        pets = nuevas.length;
+        const t = nuevas.map(x => x.who).join(', ').replace(/["\\]/g, '').slice(0, 120);
+        spawnSync('osascript', ['-e', `display notification "${t}" with title "Sebas OS · ${pets} corrección(es) para Claude"`]);
+      }
+    } catch (e) { console.error('Peticiones: ' + e.message); }
     // 2. Movimientos nuevos de Wise (solo lectura).
     if (!process.argv.includes('--sin-wise')) {
       const r = spawnSync(process.execPath, [resolve(REPO, 'server/banking/cli.mjs'), 'sync', '--days', '30'], {encoding: 'utf8'});
@@ -75,7 +93,7 @@ try {
     let horas = '';
     try { const a = await actividad(); await call('/api/actividad', {method: 'PUT', body: JSON.stringify(a)}); horas = ` · KLIMB hoy: ${((a.dias[0]?.minutos || 0) / 60).toFixed(1)} h`; }
     catch (e) { horas = ' · horas KLIMB: ' + e.message; }
-    console.log(`Correcciones aprendidas: ${learned} · movimientos: ${up.rows} · KLIMB: ${k.written} movimientos de Wise (${k.file ? 'actualizado' : 'sin archivo'})${horas}`);
+    console.log(`Correcciones aprendidas: ${learned} · peticiones nuevas: ${pets} · movimientos: ${up.rows} · KLIMB: ${k.written} movimientos de Wise (${k.file ? 'actualizado' : 'sin archivo'})${horas}`);
     printSummary(o.rows, F.months(o.rows)[0]);
   } else {
     console.log('Uso: sync | build | resumen [AAAA-MM] | vincular');

@@ -70,6 +70,27 @@ export default {
       await env.DATOS.put('correcciones', JSON.stringify(list));
       return json(req, 200, {ok: true, pending: list.length});
     }
+    // Peticiones de corrección escritas desde el móvil: las recoge el Mac para que Claude las revise.
+    if (url.pathname === '/api/finanzas/peticiones' && req.method === 'POST') {
+      const p = await req.json().catch(() => null);
+      if (!p || !['corregir', 'descartar'].includes(p.tipo)) return json(req, 400, {error: 'formato'});
+      const list = JSON.parse(await env.DATOS.get('peticiones') || '[]');
+      if (list.length > 200) return json(req, 429, {error: 'demasiadas peticiones pendientes'});
+      list.push({tipo: p.tipo, who: String(p.who || '').slice(0, 120), key: String(p.key || '').slice(0, 120), amount: Number(p.amount) || 0,
+        date: String(p.date || '').slice(0, 10), auto: !!p.auto, texto: String(p.texto || '').slice(0, 500), at: Date.now()});
+      await env.DATOS.put('peticiones', JSON.stringify(list));
+      return json(req, 200, {ok: true});
+    }
+    if (url.pathname === '/api/finanzas/peticiones' && req.method === 'GET') {
+      if (role !== 'mac') return json(req, 403, {error: 'solo el Mac'});
+      return json(req, 200, JSON.parse(await env.DATOS.get('peticiones') || '[]'));
+    }
+    if (url.pathname === '/api/finanzas/peticiones' && req.method === 'DELETE') {
+      if (role !== 'mac') return json(req, 403, {error: 'solo el Mac'});
+      const until = Number(url.searchParams.get('hasta')) || 0;
+      await env.DATOS.put('peticiones', JSON.stringify(JSON.parse(await env.DATOS.get('peticiones') || '[]').filter(x => x.at > until)));
+      return json(req, 200, {ok: true});
+    }
     if (url.pathname === '/api/finanzas/correcciones' && req.method === 'GET') {
       if (role !== 'mac') return json(req, 403, {error: 'solo el Mac'});
       return json(req, 200, JSON.parse(await env.DATOS.get('correcciones') || '[]'));

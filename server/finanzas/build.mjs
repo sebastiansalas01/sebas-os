@@ -81,6 +81,7 @@ export async function build({statePath = DEFAULT_STATE, fetcher = fetch} = {}) {
     }),
     learnedCount: Object.keys(learned).length,
     // Cobros/pagos confirmados que guardas en privado (~/.config/sebas-os/finanzas/proximos.json).
+    descartados: (await readJson(resolve(CONFIG, 'descartados.json'), [])).map(String),
     proximos: (await readJson(resolve(CONFIG, 'proximos.json'), [])).filter(x => x && x.who && Number(x.amount) && /^\d{4}-\d{2}-\d{2}$/.test(x.date)),
     rows,
   };

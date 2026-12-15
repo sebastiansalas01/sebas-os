@@ -136,3 +136,10 @@ html body .fz .fz-x{border:0;background:none!important;color:#9aa8b3!important;p
 .fz-addform{display:grid;gap:8px;margin:10px 0;padding:12px;border-radius:14px;background:#f3f6f8}
 .fz-addform input{border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit;min-width:0;background:#fff}
 .fz-addform>div:not(.fz-bedit){display:grid;grid-template-columns:1fr 1fr;gap:8px}
+
+.fz-up{cursor:pointer}.fz-up .fz-more{color:#9aa8b3;font-size:20px;margin-left:2px}
+.fz-hist{background:#f3f6f8;border-radius:12px;padding:8px 12px;margin:10px 0}.fz-hist small{display:block;color:var(--muted);font-size:12px;margin-bottom:4px}
+.fz-hist div{display:flex;justify-content:space-between;padding:4px 0;font-size:14px;border-top:1px solid #e3e9ee}
+.fz-fixbox{display:grid;gap:8px;margin-top:12px}.fz-fixbox textarea{border:1px solid var(--line);border-radius:12px;padding:10px;font:inherit;font-size:15px;resize:vertical}
+.fz-ok{background:#eef8f6;border-radius:12px;padding:10px 12px;font-weight:700}
+.fz-sheet-h{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:6px}.fz-sheet-h small{color:var(--muted);font-weight:800;font-size:11px}.fz-sheet-h h3{margin:2px 0 0}.fz-sheet-h>b{font-size:20px;white-space:nowrap}
