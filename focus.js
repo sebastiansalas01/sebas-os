@@ -22,10 +22,16 @@
   const baseHabits = HabitFocus.habits.bind(HabitFocus);
   HabitFocus.habits = day => baseHabits(day).filter(x => x.id !== 'ingles').map(x => x.id === 'klimb' ? {...x, name: 'KLIMB'} : x);
   const baseItems = HabitSwipe.items.bind(HabitSwipe);
-  HabitSwipe.items = () => baseItems().filter(x => x.id !== 'ingles').map(x => x.id.startsWith('milaperla-') ? {...x, name: 'KLIMB · bloque ' + x.id.slice(-1), caption: 'KLIMB'} : x);
+  // KLIMB ya no va por bloques: las horas llegan solas desde el Mac.
+  const isBlock = x => String(x?.id || '').startsWith('milaperla-') || /(KLIMB|Mila Perla) · bloque/i.test(x?.name || '');
+  HabitSwipe.items = () => baseItems().filter(x => x.id !== 'ingles' && !isBlock(x));
+  if (g.HabitHistory?.items) {
+    const baseHist = HabitHistory.items.bind(HabitHistory);
+    HabitHistory.items = day => { const l = baseHist(day).filter(x => !isBlock(x)); return l.some(x => x.id === 'klimb') ? l : [{id: 'klimb', name: 'KLIMB'}, ...l]; };
+  }
   const strip = (x, d = 0) => {
     if (d > 4 || !x || typeof x !== 'object') return x;
-    if (Array.isArray(x)) return x.filter(e => !(e && typeof e === 'object' && (e.id === 'ingles' || /preply|ingl[eé]s/i.test(e.name || '')))).map(e => strip(e, d + 1));
+    if (Array.isArray(x)) return x.filter(e => !(e && typeof e === 'object' && (e.id === 'ingles' || isBlock(e) || /preply|ingl[eé]s/i.test(e.name || '')))).map(e => strip(e, d + 1));
     if (Object.getPrototypeOf(x) !== Object.prototype) return x;
     for (const k of Object.keys(x)) x[k] = strip(x[k], d + 1);
     return x;
@@ -203,57 +209,199 @@
     </div>`;
   }
 
-  // ── HÁBITOS ───────────────────────────────────────────────────────────
+  // ── PROGRESO: personal + KLIMB, temperatura y consejos ────────────────
+  const lastN = (n, from = today()) => Array.from({length: n}, (_, i) => shift(from, i - (n - 1)));
+  const monthDays = () => { const out = []; for (let x = today().slice(0, 8) + '01'; x <= today(); x = shift(x, 1)) out.push(x); return out; };
+  const sum = (arr, f = x => x) => arr.reduce((n, x) => n + (f(x) || 0), 0);
+  // Minutos dedicados: lo que marcó el cronómetro; si lo marcaste hecho sin cronómetro, cuenta su objetivo.
+  const habitMin = (id, day) => { const s = secs(id, day) / 60; return isDone(id, day) && s < 1 ? goal(id) : s; };
+  const fmtM = m => { m = Math.round(m || 0); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + String(m % 60).padStart(2, '0') : ''); };
+  const toMin = t => { const [h, mm] = String(t || '0:0').split(':').map(Number); return h * 60 + (mm || 0); };
+  const hhmm = m => { m = Math.round(m); return String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
+  const dec = n => n.toFixed(1).replace('.', ',');
+
+  // Horario real de un día: primer tramo (desde las 5:00) y último, contando lo que siguió pasada la medianoche.
+  function horario(day) {
+    const ts = actDay(day)?.tramos || [];
+    const own = ts.filter(t => toMin(t.desde) >= 300);
+    if (!own.length) return null;
+    const end = t => toMin(t.hasta) || 1440;
+    let fin = Math.max(...own.map(end));
+    for (const t of (actDay(shift(day, 1))?.tramos || []).filter(t => toMin(t.desde) < 300)) fin = Math.max(fin, 1440 + toMin(t.hasta));
+    return {ini: Math.min(...own.map(t => toMin(t.desde))), fin, largo: Math.max(0, ...ts.map(t => t.min || 0))};
+  }
+  const LATE = 23 * 60 + 30;
+
+  // Temperatura de los últimos 7 días: cuánto trabajas frente a tu objetivo, noches tarde y hábitos.
+  function temperatura() {
+    const days = lastN(7), g0 = goal('klimb');
+    const work = days.map(klimbMin), avg = sum(work) / 7;
+    const hs = days.map(horario).filter(Boolean), late = hs.filter(h => h.fin > LATE).length;
+    const personal = HABITS.filter(h => !h.hours);
+    const pDone = sum(days, d => personal.filter(h => done(h, d)).length) / (7 * personal.length);
+    let deg = avg < g0 * .6 ? 36.6 - (1 - avg / g0) * 1.6 : 36.6 + Math.max(0, avg / g0 - 1) * 1.6 + late * .25 + (pDone < .4 ? .3 : 0);
+    deg = Math.max(35, Math.min(41, deg));
+    const lvl = deg < 36 ? ['Frío', '#3a8fd6', 'Poco trabajo de KLIMB esta semana.']
+      : deg < 37.3 ? ['En su punto', '#1d8a63', 'Buen ritmo, sin pasarte.']
+      : deg < 38 ? ['Caliente', '#e6a23b', 'Vas fuerte. Vigila el descanso.']
+      : deg < 39 ? ['Con fiebre', '#e07a3b', 'Trabajas mucho más de lo previsto.']
+      : ['Al límite', '#d64545', 'Demasiadas horas y noches tarde. Baja el ritmo.'];
+    return {deg, lvl, avg, late, pDone, work, hs, g0};
+  }
+
+  function bestHours() {
+    const h = new Array(24).fill(0);
+    for (const x of lastN(14)) for (const t of actDay(x)?.tramos || []) {
+      const a = toMin(t.desde), b = toMin(t.hasta) || 1440;
+      for (let m = a; m < b; m += 5) h[Math.floor(m / 60) % 24] += 5;
+    }
+    let best = 0, at = 0;
+    for (let i = 6; i <= 20; i++) { const v = h[i] + h[i + 1] + h[i + 2]; if (v > best) { best = v; at = i; } }
+    return best ? `${at}:00 a ${at + 3}:00` : '';
+  }
+  const daysSince = (h, max = 14) => { for (let n = 0; n <= max; n++) if (done(h, shift(today(), -n))) return n; return max + 1; };
+
+  function consejos(T) {
+    const out = [], hoyH = horario(today()), m = min();
+    if (T.avg > T.g0 * 1.4) out.push(['🔥', `En 7 días llevas <b>${fmtM(sum(T.work))}</b> de KLIMB: <b>${fmtM(T.avg)} al día</b>, y tu objetivo es ${fmtM(T.g0)}. Ponte una hora de cierre y respétala.`]);
+    if (T.late >= 2) out.push(['🌙', `${T.late} de los últimos 7 días terminaste después de las 23:30 (de media a las <b>${hhmm(sum(T.hs.filter(h => h.fin > LATE), h => h.fin) / T.late)}</b>). Corta a las 23:00 para dormir 8 horas.`]);
+    if (hoyH && hoyH.largo >= 180) out.push(['⏸️', `Hoy has tenido un tramo de <b>${fmtM(hoyH.largo)}</b> casi sin parar. Cada 90 minutos, levántate 5 minutos y bebe agua.`]);
+    if (hoyH && m > 22 * 60 && klimbMin(today()) > T.g0) out.push(['🛑', `Son más de las 22:00 y hoy ya llevas ${fmtM(klimbMin(today()))}. Lo que quede, mañana con la cabeza fresca.`]);
+    const gym = HABITS.find(h => h.id === 'gym'), gGap = gym ? daysSince(gym) : 0;
+    if (gGap >= 2) out.push(['💪', gGap > 14 ? 'No hay gimnasio en las dos últimas semanas. Empieza con 30 minutos hoy.' : `Llevas <b>${gGap} días</b> sin gimnasio. Hoy, aunque sean 30 minutos.`]);
+    const lect = sum(lastN(7), x => habitMin('lectura', x));
+    if (lect < 70) out.push(['📖', `Esta semana: <b>${fmtM(lect)}</b> de lectura. 10 minutos antes de dormir bastan.`]);
+    if (T.avg > 0 && T.avg < T.g0 * .6) out.push(['🚀', `Vas por debajo en KLIMB: ${fmtM(T.avg)} al día de ${fmtM(T.g0)}. Reserva un bloque fijo cada mañana.`]);
+    const best = bestHours();
+    if (best && out.length < 4) out.push(['⏰', `Tu franja más productiva es de <b>${best}</b>. Pon ahí lo más difícil del día.`]);
+    if (!out.length) out.push(['✅', 'Buen equilibrio esta semana: trabajo, hábitos y descanso en su sitio. Sigue así.']);
+    return out.slice(0, 4);
+  }
+
   function habitos() {
-    const d = today();
-    const weekPct = Math.round([-6, -5, -4, -3, -2, -1, 0].reduce((n, k) => n + HABITS.reduce((a, h) => a + progress(h, shift(d, k)), 0), 0) / (7 * HABITS.length) * 100);
-    const best = Math.max(0, ...HABITS.map(streak));
-    const cards = HABITS.map(h => {
-      const p = progress(h, d), ok = p >= 1, s = streak(h), sk = skipped(h.id, d) && !ok;
-      const actions = sk ? `<div class="fo-actions"><button class="fo-btn" onclick="SebasFocus.unskip('${h.id}')">↺ Recuperar</button></div>`
-        : `<div class="fo-actions">${habitButtons(h.id, ok && rec(d)[h.id] === true || ok && !h.hours)}${!ok ? `<button class="fo-btn ghost" onclick="SebasFocus.skip('${h.id}')">Saltar hoy</button>` : ''}</div>`;
-      const body = (h.hours ? klimbBody(h, d, false) : `<div class="fo-now-meta">${liveTimer(h.id)}<span class="muted">de ${goal(h.id)} min</span></div>${bar(p, h.color)}`) + actions;
-      return `<section class="card fo-habit ${ok ? 'ok' : ''} ${sk ? 'skip' : ''}" style="--c:${h.color}">
-        <div class="fo-habit-h"><span class="fo-emoji">${h.icon}</span><div class="fo-habit-t"><h2>${esc(h.name)}</h2><small>${ok ? 'Hecho hoy ✓' : sk ? 'Saltado hoy' : esc(h.tip)}</small></div>
-          <span class="fo-streak ${s ? 'on' : ''}" title="Racha">🔥 ${s}</span></div>
-        ${body}${week(h)}</section>`;
+    const d = today(), T = temperatura(), wk = lastN(7), mo = monthDays();
+    const personal = HABITS.filter(h => !h.hours), K = HABITS.find(h => h.hours);
+    const tPct = Math.round((T.deg - 35) / 6 * 100);
+    const temp = `<section class="card fo-temp" style="--t:${T.lvl[1]}">
+        <div class="fo-thermo" aria-hidden="true"><span><i style="height:${tPct}%"></i></span><b></b></div>
+        <div class="fo-temp-t"><span class="eyebrow">TU TEMPERATURA · 7 DÍAS</span>
+          <div class="fo-temp-v"><b class="fo-deg">${dec(T.deg)}°</b><h3>${T.lvl[0]}</h3></div>
+          <p class="muted fo-small">${T.lvl[2]}</p>
+          <div class="fo-temp-g"><span><b>${hrs(T.avg)}</b>KLIMB al día</span><span><b>${T.late}</b>noches tarde</span><span><b>${Math.round(T.pDone * 100)}%</b>hábitos</span></div></div>
+      </section>`;
+    const tips = `<section class="card fo-tips"><span class="eyebrow">TE ACONSEJO</span>${consejos(T).map(([i, t]) => `<div class="fo-tip"><span>${i}</span><p>${t}</p></div>`).join('')}</section>`;
+
+    const rows = personal.map(h => {
+      const p = progress(h, d), ok = p >= 1, sk = skipped(h.id, d) && !ok, s = streak(h);
+      const w = sum(wk, x => habitMin(h.id, x)), m = sum(mo, x => habitMin(h.id, x)), nd = wk.filter(x => done(h, x)).length;
+      const run = activeTrack?.id === h.id;
+      const btns = sk ? `<button class="fo-mini" onclick="SebasFocus.unskip('${h.id}')" aria-label="Recuperar ${esc(h.name)}">↺</button>`
+        : ok ? `<button class="fo-mini on" onclick="SebasFocus.undo('${h.id}')" aria-label="Deshacer ${esc(h.name)}">✓</button>`
+        : `<button class="fo-mini ${run ? 'warn' : ''}" onclick="SebasFocus.${run ? 'pause' : 'start'}('${h.id}')" aria-label="${run ? 'Pausar' : 'Empezar'} ${esc(h.name)}">${run ? '❚❚' : '▶'}</button><button class="fo-mini primary" onclick="SebasFocus.complete('${h.id}')" aria-label="Marcar ${esc(h.name)} como hecho">✓</button>`;
+      return `<div class="fo-pg ${ok ? 'ok' : ''} ${sk ? 'skip' : ''}" style="--c:${h.color}">
+        <div class="fo-pg-h"><span class="fo-emoji sm">${h.icon}</span>
+          <div class="fo-pg-t"><b>${esc(h.name)}${s ? ` <em>🔥 ${s}</em>` : ''}</b><small>${ok ? 'Hecho hoy ✓' : sk ? 'Saltado hoy' : `${liveTimer(h.id)} de ${goal(h.id)} min`}</small></div>
+          <div class="fo-pg-b">${btns}</div></div>
+        ${bar(p, h.color)}
+        <div class="fo-pg-n"><span><b>${fmtM(w)}</b>7 días</span><span><b>${fmtM(m)}</b>este mes</span><span><b>${nd}/7</b>días hecho</span></div>
+        ${week(h)}
+      </div>`;
     }).join('');
+    const pToday = personal.filter(h => done(h, d)).length;
+    const pWeek = sum(personal, h => sum(wk, x => habitMin(h.id, x)));
+
+    const kw = wk.map(x => ({x, m: klimbMin(x)})), top = Math.max(goal('klimb'), ...kw.map(y => y.m));
+    const proj = {};
+    for (const x of wk) for (const [k, v] of Object.entries(actDay(x)?.proyectos || {})) proj[k] = (proj[k] || 0) + v;
+    const pTot = Math.max(1, sum(Object.values(proj)));
+    const past = lastN(7, shift(d, -1)).map(horario).filter(Boolean); // días ya terminados
+    const ini = past.length ? sum(past, h => h.ini) / past.length : 0, fin = past.length ? sum(past, h => h.fin) / past.length : 0;
+    const a = actDay(d), upd = act()?.generado ? new Intl.DateTimeFormat('es-ES', {timeZone: 'Europe/Kyiv', hour: '2-digit', minute: '2-digit'}).format(new Date(act().generado)) : '';
+    const klimb = `<section class="card fo-sec" style="--c:${K.color}">
+        <div class="fo-head"><span class="eyebrow">🚀 KLIMB · NEGOCIO</span><span class="muted fo-small">${upd ? 'actualizado ' + upd : 'sin datos aún'}</span></div>
+        <div class="fo-kpis"><span><b>${hrs(klimbMin(d))}</b>hoy</span><span><b>${hrs(sum(kw, y => y.m))}</b>7 días</span><span><b>${hrs(sum(mo, klimbMin))}</b>este mes</span></div>
+        ${bar(Math.min(1, klimbMin(d) / goal('klimb')), K.color)}
+        <p class="muted fo-small">Objetivo: ${hrs(goal('klimb'))} al día · se suma solo mientras trabajas con Claude</p>
+        <div class="fo-hbars">${kw.map(w => `<div class="${w.x === d ? 'now' : ''}"><b>${w.m ? dec(w.m / 60) : ''}</b><i style="height:${Math.max(3, w.m / top * 100).toFixed(0)}%"></i><small>${DIAS[wd(w.x)]}</small></div>`).join('')}</div>
+        ${past.length ? `<div class="fo-sched"><span>🕘</span><p>Últimos 7 días: empiezas de media a las <b>${hhmm(ini)}</b> y terminas a las <b>${hhmm(fin)}</b>.</p></div>` : ''}
+        ${Object.keys(proj).length ? `<div class="fo-split">${Object.entries(proj).sort((x, y) => y[1] - x[1]).map(([k, v]) => `<div><span>${esc(k)}</span><b>${hrs(v)}</b>${bar(v / pTot, K.color)}</div>`).join('')}</div>` : ''}
+        <p class="muted fo-small">${a?.tramos?.length ? 'Hoy: ' + a.tramos.map(t => t.desde + '–' + t.hasta).join(' · ') : 'Hoy aún sin actividad.'}</p>
+      </section>`;
+
     const heat = Array.from({length: 35}, (_, i) => shift(d, i - 34)).map(x => { const v = HABITS.reduce((n, h) => n + progress(h, x), 0) / HABITS.length; return `<i class="${x === d ? 'now' : ''}" style="opacity:${(.12 + v * .88).toFixed(2)}" title="${x} · ${Math.round(v * 100)} %"></i>`; }).join('');
     return `<div class="fo">
-      <section class="fo-stats">
-        <div><b>${weekPct}%</b><small>esta semana</small></div>
-        <div><b>🔥 ${best}</b><small>mejor racha</small></div>
-        <div><b>${HABITS.filter(h => done(h, d)).length}/${HABITS.length}</b><small>hoy</small></div>
-      </section>
-      ${cards}
+      ${temp}
+      ${tips}
+      <section class="card fo-sec"><div class="fo-head"><span class="eyebrow">🙂 PERSONAL · HÁBITOS</span><span class="muted fo-small">${pToday}/${personal.length} hoy · ${fmtM(pWeek)} en 7 días</span></div>${rows}</section>
+      ${klimb}
       <section class="card fo-heat"><span class="eyebrow">ÚLTIMAS 5 SEMANAS</span><div class="fo-heatgrid">${heat}</div>
         <button class="fo-link" onclick="SebasFocus.fixDay()">Corregir un día anterior</button></section>
     </div>`;
   }
 
   // ── COMIDA ────────────────────────────────────────────────────────────
+  const AISLES = [
+    ['🥩', 'Proteínas', /huevo|pollo|salmon|carne|ternera|res\b|pavo|atun|jamon|cerdo|pescado|gamba|tofu|beef/],
+    ['🥦', 'Fruta y verdura', /espinaca|champi|tomate|banan|platano|aguacate|verdura|arandano|patata|cebolla|ajo|lechuga|zanahoria|manzana|fresa|limon|pepino|pimiento|brocoli|fruta|calabac|frutos rojos/],
+    ['🫙', 'Despensa', /cafe|mani|cacahuete|arroz|\bpan\b|granola|aceite|sriracha|salsa|avena|pasta|miel|especia|\bsal\b|tortilla|cereal|chocolate|nuez|almendra/],
+    ['🥛', 'Lácteos', /yogur|leche|queso|mantequilla|kefir|nata/],
+  ];
+  const aisle = name => { const n = norm(name); return AISLES.find(a => a[2].test(n)) || AISLES[2]; };
+  const waterDue = () => Math.max(0, Math.min(WATER_GOAL, Math.round((min() - 480) / (1320 - 480) * WATER_GOAL)));
+  const mealsOn = day => MEALS.filter(([t]) => eaten(t, day)).length;
+
+  function foodTips() {
+    const out = [], d = today(), m = min(), past = lastN(7).slice(0, 6);
+    const due = waterDue(), w = water();
+    if (w + 1 < due) out.push(['💧', `A esta hora deberías ir por <b>${due} vasos</b> y llevas ${w}. Bebe uno ahora.`]);
+    // Solo cuentan los días en que registraste algo: si no apuntaste nada, no te regaño.
+    const logged = past.filter(x => mealsOn(x) > 0), noBreak = logged.filter(x => !eaten('breakfast', x)).length;
+    if (logged.length >= 3 && noBreak >= 2) out.push(['🍳', `Te saltaste el desayuno <b>${noBreak} de ${logged.length} días</b> que registraste. Déjalo preparado la noche antes.`]);
+    const wDays = past.filter(x => water(x) > 0), wAvg = sum(wDays, x => water(x)) / (wDays.length || 1);
+    if (wDays.length >= 3 && wAvg < 6) out.push(['🚰', `Bebes de media <b>${dec(wAvg)} vasos</b> al día. Ten una botella en el escritorio mientras trabajas.`]);
+    const y = shift(d, -1), late = horario(y);
+    if (late && late.fin > LATE && mealsOn(y) > 0 && !eaten('dinner', y)) out.push(['🌙', 'Ayer trabajaste hasta tarde y no marcaste la cena. Cena antes de seguir trabajando.']);
+    return out.slice(0, 3);
+  }
+
   function comidas() {
-    const d = today(), w = water(), s = st();
+    const d = today(), w = water(), s = st(), m = min();
     const weights = Object.entries(s.weight || {}).sort(([a], [b]) => a.localeCompare(b)).slice(-30);
     const lastW = weights.at(-1)?.[1], weekAgo = weights.filter(([k]) => k <= shift(d, -7)).at(-1)?.[1];
     const spark = weights.length > 1 ? (() => { const v = weights.map(x => x[1]), lo = Math.min(...v), hi = Math.max(...v), span = hi - lo || 1; return `<svg class="fo-spark" viewBox="0 0 200 50" preserveAspectRatio="none"><polyline fill="none" stroke="#176c7a" stroke-width="2.5" stroke-linejoin="round" points="${v.map((y, i) => (i / (v.length - 1) * 200).toFixed(1) + ',' + (46 - (y - lo) / span * 42).toFixed(1)).join(' ')}"/></svg>`; })() : '';
-    const n = MEALS.filter(([t]) => eaten(t)).length;
+    const n = mealsOn(d), due = waterDue();
+    const score = Math.round((n / MEALS.length * .6 + Math.min(1, w / WATER_GOAL) * .4) * 100);
+    const next = MEALS.find(([t, , at]) => !eaten(t) && at + 90 >= m) || MEALS.find(([t]) => !eaten(t));
+    const nf = next && chosenFood(next[0]);
     let legacy = '';
     try { legacy = mealsDashboard().replace(/^\s*<section class="card">[\s\S]*?<\/section>/, '').replace(/<details class="card"><summary>Lista de compra<\/summary>[\s\S]*?<\/details>/, ''); } catch { legacy = ''; }
+    const wk = lastN(7), wkMeals = sum(wk, mealsOn), wkWater = sum(wk, x => water(x));
+    const tips = foodTips();
     return `<div class="fo">
-      <section class="fo-stats">
-        <div><b>${n}/${MEALS.length}</b><small>comidas</small></div>
-        <div><b>${w}/${WATER_GOAL}</b><small>vasos de agua</small></div>
-        <div><b>${lastW ? lastW.toLocaleString('es-ES') + ' kg' : '—'}</b><small>peso</small></div>
+      <section class="fo-hero fo-food-hero">
+        <div class="fo-hero-l"><span class="fo-hello">Comida de hoy</span><h2>${n === MEALS.length && w >= WATER_GOAL ? 'Día completo 🎉' : nf ? `Ahora: ${next[1].toLowerCase()}` : 'Comidas hechas'}</h2>
+          <div class="fo-pills"><button onclick="document.querySelector('.fo-menu')?.scrollIntoView({behavior:'smooth'})"><b>${n}/${MEALS.length}</b>comidas</button>
+            <button onclick="SebasFocus.water(${w + 1})"><b>${w}/${WATER_GOAL}</b>+1 vaso</button>
+            <button onclick="document.getElementById('fo-kg')?.focus()"><b>${lastW ? lastW.toLocaleString('es-ES') : '—'}</b>kg</button></div></div>
+        <div class="fo-hero-r">${ring(score, 104, 10, score + '%')}</div>
       </section>
-      <section class="card fo-water"><div class="fo-head"><span class="eyebrow">AGUA</span><span class="muted fo-small">${w >= WATER_GOAL ? '¡Objetivo cumplido!' : `Te faltan ${WATER_GOAL - w}`}</span></div>
-        <div class="fo-glasses">${Array.from({length: WATER_GOAL}, (_, i) => `<button class="${i < w ? 'on' : ''}" onclick="SebasFocus.water(${i < w ? i : i + 1})" aria-label="${i + 1} vasos">💧</button>`).join('')}</div></section>
+      ${nf ? `<section class="card fo-meal" onclick="openFood('${nf.id}')">
+        <img src="${mealImage(next[0], nf)}" alt="" loading="lazy">
+        <div class="fo-meal-t"><span class="eyebrow">TOCA · ${next[1].toUpperCase()} · ${timeTxt(next[2])}</span><h3>${esc(nf.name)}</h3><small>${nf.minutes} min · toca para ver la receta</small></div>
+        <button class="fo-check" onclick="event.stopPropagation();SebasFocus.eat('${next[0]}')" aria-label="Marcar ${next[1]} como hecho">✓</button>
+      </section>` : ''}
+      ${tips.length ? `<section class="card fo-tips"><span class="eyebrow">TE ACONSEJO</span>${tips.map(([i, t]) => `<div class="fo-tip"><span>${i}</span><p>${t}</p></div>`).join('')}</section>` : ''}
+      <section class="card fo-water"><div class="fo-head"><span class="eyebrow">AGUA</span><span class="muted fo-small">${w >= WATER_GOAL ? '¡Objetivo cumplido!' : w >= due ? `Vas al día · te faltan ${WATER_GOAL - w}` : `Vas ${due - w} por detrás`}</span></div>
+        <div class="fo-glasses">${Array.from({length: WATER_GOAL}, (_, i) => `<button class="${i < w ? 'on' : ''} ${i === due - 1 && w < due ? 'due' : ''}" onclick="SebasFocus.water(${i < w ? i : i + 1})" aria-label="${i + 1} vasos">💧</button>`).join('')}</div></section>
       <section class="card fo-menu"><span class="eyebrow">TU MENÚ DE HOY</span>
-        ${MEALS.map(([t, name, at]) => { const food = chosenFood(t), ok = eaten(t); return food ? `<div class="fo-mealrow ${ok ? 'ok' : ''}">
+        ${MEALS.map(([t, name, at]) => { const food = chosenFood(t), ok = eaten(t), now = next && next[0] === t, late = !ok && at + 90 < m; return food ? `<div class="fo-mealrow ${ok ? 'ok' : ''} ${now ? 'now' : ''}">
           <button class="fo-thumb" onclick="openFood('${food.id}')"><img src="${mealImage(t, food)}" alt="" loading="lazy"></button>
-          <button class="fo-mealtxt" onclick="openFood('${food.id}')"><small>${name} · ${timeTxt(at)}</small><b>${esc(food.name)}</b><span>${food.minutes} min · receta</span></button>
+          <button class="fo-mealtxt" onclick="openFood('${food.id}')"><small>${name} · ${timeTxt(at)}${now ? ' · <em>ahora</em>' : late ? ' · <em class="late">¿la hiciste?</em>' : ''}</small><b>${esc(food.name)}</b><span>${food.minutes} min · receta</span></button>
           <button class="fo-check ${ok ? 'on' : ''}" onclick="SebasFocus.eat('${t}')" aria-label="${ok ? 'Desmarcar' : 'Marcar'} ${name}">✓</button></div>` : ''; }).join('')}
       </section>
+      <section class="card fo-fweek"><div class="fo-head"><span class="eyebrow">TU SEMANA</span><span class="muted fo-small">${wkMeals}/${7 * MEALS.length} comidas · ${dec(wkWater / 7)} vasos/día</span></div>
+        <div class="fo-fbars">${wk.map(x => { const mm = mealsOn(x), ww = water(x); return `<div class="${x === d ? 'now' : ''}"><span><i class="m" style="height:${mm / MEALS.length * 100}%"></i><i class="w" style="height:${Math.min(1, ww / WATER_GOAL) * 100}%"></i></span><small>${DIAS[wd(x)]}</small></div>`; }).join('')}</div>
+        <p class="muted fo-small"><i class="fo-key m"></i>comidas <i class="fo-key w"></i>agua</p></section>
       <section class="card fo-weight"><div class="fo-head"><span class="eyebrow">PESO</span>${lastW && weekAgo ? `<span class="fo-small ${lastW - weekAgo > 0 ? 'up' : 'down'}">${lastW - weekAgo > 0 ? '▲' : '▼'} ${Math.abs(lastW - weekAgo).toFixed(1)} kg en 7 días</span>` : ''}</div>
         ${spark}
         <div class="fo-wform"><input id="fo-kg" type="number" inputmode="decimal" step="0.1" min="30" max="250" placeholder="${lastW || 'Tu peso de hoy'}" aria-label="Peso en kg"><span>kg</span><button class="fo-btn primary" onclick="SebasFocus.weigh()">Guardar</button></div>
@@ -281,7 +429,7 @@
       <div class="fo-ask"><input id="fo-shop-q" placeholder="Dime qué tienes: «ya tengo huevos, pan y café»" autocomplete="off" onkeydown="if(event.key==='Enter')SebasFocus.shopSay()">
         ${mic ? '<button class="fo-btn" onclick="SebasFocus.listen()" aria-label="Hablar">🎤</button>' : ''}<button class="fo-btn primary" onclick="SebasFocus.shopSay()">OK</button></div>
       ${shopMsg ? `<p class="fo-reply">${shopMsg}</p>` : ''}
-      <ul class="fo-shoplist">${[...missing, ...items.filter(x => have.has(x.k))].map(x => `<li class="${have.has(x.k) ? 'ok' : ''}"><button onclick="SebasFocus.toggleHave('${esc(x.k)}')"><span>${have.has(x.k) ? '✓' : ''}</span>${esc(x.name)}</button></li>`).join('')}</ul>
+      ${AISLES.map(([ic, name]) => { const l = [...missing, ...items.filter(x => have.has(x.k))].filter(x => aisle(x.name)[1] === name); const left = l.filter(x => !have.has(x.k)).length; return l.length ? `<div class="fo-aisle"><small>${ic} ${name}<em>${left ? left + ' por comprar' : 'listo ✓'}</em></small><ul class="fo-shoplist">${l.map(x => `<li class="${have.has(x.k) ? 'ok' : ''}"><button onclick="SebasFocus.toggleHave('${esc(x.k)}')"><span>${have.has(x.k) ? '✓' : ''}</span>${esc(x.name)}</button></li>`).join('')}</ul></div>` : ''; }).join('')}
       ${have.size ? '<button class="fo-link" onclick="SebasFocus.resetShop()">Empezar la lista de nuevo</button>' : ''}</section>`;
   }
   let shopMsg = '';
@@ -316,13 +464,12 @@
     const row = (icon, name, sub, action) => `<button class="fo-row" onclick="${action}"><span class="fo-emoji sm">${icon}</span><span><b>${name}</b><small>${sub}</small></span><i>›</i></button>`;
     return `<div class="fo"><section class="card fo-list">
       ${row('📅', 'Agenda', connected ? 'Google Calendar conectado' : 'Conecta Google Calendar', "view('calendario')")}
-      ${row('🚀', 'KLIMB', 'Bloques de trabajo y proyecto', "view('proyectos')")}
       ${row('🗂️', 'Historial', 'Corrige hábitos de días anteriores', 'SebasFocus.fixDay()')}
       ${row('⚙️', 'Ajustes', 'Objetivos y calendario', "view('ajustes')")}
     </section></div>`;
   }
 
-  const SCREENS = {hoy: [hoy, 'Hoy'], habitos: [habitos, 'Hábitos'], comidas: [comidas, 'Comida'], mas: [mas, 'Más']};
+  const SCREENS = {hoy: [hoy, 'Hoy'], habitos: [habitos, 'Progreso'], comidas: [comidas, 'Comida'], mas: [mas, 'Más']};
 
   // ── Navegación ────────────────────────────────────────────────────────
   const prevView = view;
@@ -339,6 +486,11 @@
     if (app) app.innerHTML = sc[0]();
     if (tab === 'hoy' || tab === 'habitos') loadAct(false);
   };
+
+  // Horas de KLIMB al día sin tocar nada: al abrir la app y cada 5 min mientras está abierta.
+  const autoAct = () => { if (document.visibilityState === 'visible' && ['hoy', 'habitos'].includes(activeTab)) loadAct(false); };
+  setInterval(autoAct, 5 * 60e3);
+  document.addEventListener('visibilitychange', autoAct);
 
   const haptic = () => { try { navigator.vibrate?.(12); } catch { /* sin vibración */ } };
   g.SebasFocus = {
