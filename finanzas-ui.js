@@ -193,7 +193,7 @@
   }
 
   const addForm = kind => `<div class="fz-addform">
-      <input id="fz-n-who" placeholder="${kind === 'in' ? 'Quién (p. ej. Impulso, Shopify)' : 'Qué (p. ej. alquiler)'}" autocomplete="off">
+      <input id="fz-n-who" placeholder="${kind === 'in' ? 'Quién (p. ej. Shopify, un cliente)' : 'Qué (p. ej. alquiler)'}" autocomplete="off">
       <div><input id="fz-n-eur" type="number" inputmode="decimal" step="0.01" placeholder="Importe €"><input id="fz-n-date" type="date" value="${addDays(todayStr(), 7)}"></div>
       <input id="fz-n-note" placeholder="Nota (opcional)" autocomplete="off">
       <div class="fz-bedit"><button class="primary" onclick="SebasFinanzasUI.saveNext('${kind}')">Guardar</button><button onclick="SebasFinanzasUI.addNext('')">Cancelar</button></div></div>`;
