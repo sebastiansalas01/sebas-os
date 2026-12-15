@@ -30,8 +30,30 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, {status: 204, headers: cors(req)});
-    if (!url.pathname.startsWith('/api/finanzas') && url.pathname !== '/api/actividad' && url.pathname !== '/api/respaldo') return json(req, 404, {error: 'no encontrado'});
+    // Activar el móvil con un código de 6 cifras: lo crea el Mac, vale 10 minutos y una sola vez.
+    // Con 5 intentos fallidos el código se anula.
+    if (url.pathname === '/api/emparejar/usar' && req.method === 'POST') {
+      const pair = JSON.parse(await env.DATOS.get('emparejar') || 'null');
+      if (!pair || Date.now() > pair.exp) return json(req, 410, {error: 'Código caducado. Pide uno nuevo.'});
+      const code = String((await req.json().catch(() => ({}))).code || '').replace(/\D/g, '');
+      if (!(await same(code, pair.code))) {
+        pair.tries = (pair.tries || 0) + 1;
+        if (pair.tries >= 5) { await env.DATOS.delete('emparejar'); return json(req, 429, {error: 'Demasiados intentos. Pide un código nuevo.'}); }
+        await env.DATOS.put('emparejar', JSON.stringify(pair), {expirationTtl: 900});
+        return json(req, 403, {error: 'Código incorrecto.'});
+      }
+      await env.DATOS.delete('emparejar');
+      return json(req, 200, {key: env.APP_KEY});
+    }
+    if (!url.pathname.startsWith('/api/finanzas') && !['/api/actividad', '/api/respaldo', '/api/emparejar'].includes(url.pathname)) return json(req, 404, {error: 'no encontrado'});
     const role = await who(req, env);
+    if (url.pathname === '/api/emparejar' && req.method === 'POST') {
+      if (role !== 'mac') return json(req, 403, {error: 'solo el Mac'});
+      const n = new Uint32Array(1); crypto.getRandomValues(n);
+      const code = String(n[0] % 1_000_000).padStart(6, '0');
+      await env.DATOS.put('emparejar', JSON.stringify({code, exp: Date.now() + 10 * 60e3, tries: 0}), {expirationTtl: 900});
+      return json(req, 200, {code, minutos: 10});
+    }
     if (!role) return json(req, 401, {error: 'clave no válida'});
 
     // Copia de lo que la app guarda en el teléfono (hábitos, comida, agua, peso, ajustes).

@@ -3,6 +3,7 @@
 //   node server/finanzas/cli.mjs sync        correcciones del móvil → Wise → categorías → nube → KLIMB
 //   node server/finanzas/cli.mjs build       solo recalcula el libro local
 //   node server/finanzas/cli.mjs auto        lo que corre launchd cada 30 min (Wise como mucho cada 5 h)
+//   node server/finanzas/cli.mjs codigo      código de 6 cifras para activar el móvil (10 min)
 //   node server/finanzas/cli.mjs vincular    copia la clave del móvil al portapapeles (para pegarla en Sebas OS)
 //   node server/finanzas/cli.mjs resumen [AAAA-MM]
 import {spawnSync} from 'node:child_process';
@@ -47,6 +48,10 @@ try {
     spawnSync('pbcopy', {input: c.appKey});
     console.log('Clave del móvil copiada al portapapeles. Pégala en Sebas OS → Finanzas → Vincular.');
     console.log('Dirección del servicio: ' + c.url);
+  } else if (cmd === 'codigo') {
+    const {call} = await cloud();
+    const r = await call('/api/emparejar', {method: 'POST', body: '{}'});
+    console.log(`Código para Sebas OS → Finanzas: ${r.code} (vale ${r.minutos} minutos, una sola vez)`);
   } else if (cmd === 'auto') {
     // Para launchd cada 30 min: Wise solo si la última consulta tiene más de 5 h (PSD2: máx. 4 automáticas al día).
     const {DEFAULT_STATE} = await import('../banking/store.mjs');
@@ -121,7 +126,7 @@ try {
     console.log(`Correcciones aprendidas: ${learned} · peticiones nuevas: ${pets} · movimientos: ${up.rows} · KLIMB: ${k.written} movimientos de Wise (${k.file ? 'actualizado' : 'sin archivo'})${horas}${copia}`);
     printSummary(o.rows, F.months(o.rows)[0]);
   } else {
-    console.log('Uso: sync | build | resumen [AAAA-MM] | vincular');
+    console.log('Uso: sync | build | resumen [AAAA-MM] | codigo | vincular');
   }
 } catch (e) {
   console.error('Error: ' + e.message);

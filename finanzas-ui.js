@@ -59,11 +59,13 @@
 
   function linkScreen() {
     return `<section class="card fz-link"><span class="eyebrow">FINANZAS</span><h2>Activa tus finanzas</h2>
-      <p class="muted">Solo se hace una vez en cada dispositivo. Tu clave ya está copiada: toca <b>Pegar y activar</b>.</p>
-      <div class="actions"><button class="primary" onclick="SebasFinanzasUI.pasteLink()">Pegar y activar</button></div>
-      <p class="muted fz-small">¿No funciona? Pídele a Claude que te copie la clave otra vez y pégala abajo a mano.</p>
+      <p class="muted">Solo se hace una vez en cada dispositivo. Escribe el <b>código de 6 cifras</b> que te da Claude.</p>
+      <input id="fz-code" inputmode="numeric" pattern="[0-9]*" maxlength="7" autocomplete="one-time-code" placeholder="123456" aria-label="Código de 6 cifras" class="fz-code">
+      <div class="actions"><button class="primary" onclick="SebasFinanzasUI.code()">Activar</button></div>
+      <details class="fz-small"><summary class="muted">Tengo la clave larga</summary>
+      <div class="actions"><button onclick="SebasFinanzasUI.pasteLink()">Pegar y activar</button></div>
       <input id="fz-key" type="password" autocomplete="off" placeholder="Pega la clave" aria-label="Clave de finanzas">
-      <div class="actions"><button onclick="SebasFinanzasUI.link()">Activar</button></div>
+      <div class="actions"><button onclick="SebasFinanzasUI.link()">Activar</button></div></details>
       ${S.error ? `<p class="fz-err">${esc(S.error)}</p>` : ''}</section>`;
   }
 
@@ -416,6 +418,17 @@
       const v = (document.getElementById('fz-key')?.value || '').trim();
       if (v.length < 20) { S.error = 'Esa clave parece incompleta.'; return render(); }
       put(K.key, v); S.error = ''; load(true);
+    },
+    async code() {
+      const c = (document.getElementById('fz-code')?.value || '').replace(/\D/g, '');
+      if (c.length !== 6) { S.error = 'El código tiene 6 cifras.'; return render(); }
+      try {
+        const r = await fetch(get(K.url, DEFAULT_URL) + '/api/emparejar/usar', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({code: c}), cache: 'no-store'});
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || !d.key) { S.error = d.error || 'No se pudo activar. Pide un código nuevo.'; return render(); }
+        put(K.key, d.key); S.error = ''; load(true);
+        try { globalThis.SebasFocus?.refresh?.(); } catch { /* nada */ }
+      } catch { S.error = 'Sin conexión. Inténtalo otra vez.'; render(); }
     },
     async pasteLink() {
       let v = '';

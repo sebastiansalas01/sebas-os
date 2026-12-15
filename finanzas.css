@@ -183,3 +183,5 @@ html body .fz .fz-chip.fz-chip-out{background:#e6a23b!important;border-color:#e6
 .fz-peekday{font-size:11px;font-weight:800;letter-spacing:.04em;color:var(--muted);margin:8px 4px 0;text-transform:uppercase}
 html body .fz .fz-peekclose{display:block;width:100%;margin-top:8px;border:0;background:#f3f7f9;border-radius:10px;padding:9px;font-weight:700;color:var(--muted)}
 html body .fz .fz-back{display:inline-flex;align-items:center;gap:6px;margin:0 0 10px;border:1px solid var(--line,#dce4e9);background:#fff;border-radius:12px;padding:10px 14px;font-weight:800;color:var(--teal,#176c7a);width:auto}
+
+.fz-code{font-size:28px!important;letter-spacing:.35em;text-align:center;font-weight:700;width:100%;box-sizing:border-box;padding:12px!important;border-radius:14px}
