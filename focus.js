@@ -424,11 +424,10 @@
   const haveSet = () => new Set(st().have?.[today()] || []);
   function shopping() {
     const items = shopItems(), have = haveSet(), missing = items.filter(x => !have.has(x.k));
-    const mic = !!(g.SpeechRecognition || g.webkitSpeechRecognition);
     return `<section class="card fo-shop"><div class="fo-head"><span class="eyebrow">LISTA DE COMPRA</span><span class="muted fo-small">${missing.length ? `Te faltan ${missing.length} de ${items.length}` : 'Lo tienes todo ✓'}</span></div>
-      <div class="fo-ask"><input id="fo-shop-q" placeholder="Dime qué tienes: «ya tengo huevos, pan y café»" autocomplete="off" onkeydown="if(event.key==='Enter')SebasFocus.shopSay()">
-        ${mic ? '<button class="fo-btn" onclick="SebasFocus.listen()" aria-label="Hablar">🎤</button>' : ''}<button class="fo-btn primary" onclick="SebasFocus.shopSay()">OK</button></div>
-      ${shopMsg ? `<p class="fo-reply">${shopMsg}</p>` : ''}
+      <div class="fo-ask"><textarea id="fo-shop-q" name="lista-compra-nota" rows="1" placeholder="Dime qué tienes: «ya tengo huevos, pan y café»" autocomplete="off" autocapitalize="sentences" autocorrect="on" spellcheck="true" enterkeyhint="send" data-form-type="other" data-lpignore="true" data-1p-ignore onkeydown="if(event.key==='Enter'){event.preventDefault();SebasFocus.shopSay()}"></textarea>
+        <button class="fo-btn" onclick="SebasFocus.listen()" aria-label="Dictar">🎤</button><button class="fo-btn primary" onclick="SebasFocus.shopSay()">OK</button></div>
+      <p class="fo-reply" id="fo-shop-msg" ${shopMsg ? '' : 'hidden'}>${shopMsg}</p>
       ${AISLES.map(([ic, name]) => { const l = [...missing, ...items.filter(x => have.has(x.k))].filter(x => aisle(x.name)[1] === name); const left = l.filter(x => !have.has(x.k)).length; return l.length ? `<div class="fo-aisle"><small>${ic} ${name}<em>${left ? left + ' por comprar' : 'listo ✓'}</em></small><ul class="fo-shoplist">${l.map(x => `<li class="${have.has(x.k) ? 'ok' : ''}"><button onclick="SebasFocus.toggleHave('${esc(x.k)}')"><span>${have.has(x.k) ? '✓' : ''}</span>${esc(x.name)}</button></li>`).join('')}</ul></div>` : ''; }).join('')}
       ${have.size ? '<button class="fo-link" onclick="SebasFocus.resetShop()">Empezar la lista de nuevo</button>' : ''}</section>`;
   }
@@ -505,13 +504,23 @@
     shopSay() { const q = document.getElementById('fo-shop-q')?.value || ''; if (!q.trim()) return; shopParse(q); view(activeTab, true); },
     toggleHave(k) { const s = st(), d = today(); s.have ||= {}; const set = new Set(s.have[d] || []); set.has(k) ? set.delete(k) : set.add(k); s.have[d] = [...set]; save(s); shopMsg = ''; view(activeTab, true); },
     resetShop() { const s = st(); if (s.have) delete s.have[today()]; save(s); shopMsg = ''; view(activeTab, true); },
+    // En la app del iPhone (pantalla de inicio) Safari no deja usar el reconocimiento de voz de la web:
+    // abrimos el teclado para que dictes con su micrófono. En el navegador, se intenta escuchar directamente.
     listen() {
-      const R = g.SpeechRecognition || g.webkitSpeechRecognition; if (!R) return;
-      const r = new R(); r.lang = 'es-ES'; r.interimResults = false;
-      shopMsg = '🎤 Te escucho…'; view(activeTab, true);
-      r.onresult = e => { const t = e.results[0][0].transcript; shopParse(t); shopMsg = '«' + esc(t) + '» → ' + shopMsg; view(activeTab, true); };
-      r.onerror = () => { shopMsg = 'No te he entendido. Prueba a escribirlo.'; view(activeTab, true); };
-      r.start();
+      const box = document.getElementById('fo-shop-q'), msg = document.getElementById('fo-shop-msg');
+      const say = t => { shopMsg = t; if (msg) { msg.innerHTML = t; msg.hidden = false; } };
+      const keyboard = () => { box?.focus(); say('Toca el <b>🎤 del teclado</b> (abajo) y di lo que tienes: «ya tengo huevos y pan». Después pulsa OK.'); };
+      const R = g.SpeechRecognition || g.webkitSpeechRecognition;
+      if (!R || navigator.standalone || matchMedia('(display-mode: standalone)').matches) return keyboard();
+      let got = false;
+      try {
+        const r = new R(); r.lang = 'es-ES'; r.interimResults = false; r.maxAlternatives = 1;
+        r.onresult = e => { got = true; const t = e.results[0][0].transcript; shopParse(t); shopMsg = '«' + esc(t) + '» → ' + shopMsg; view(activeTab, true); };
+        r.onerror = () => { if (!got) keyboard(); };
+        r.onend = () => { if (!got && shopMsg.startsWith('🎤')) keyboard(); };
+        say('🎤 Te escucho…');
+        r.start();
+      } catch { keyboard(); }
     },
     _shopParse: shopParse, _shopItems: shopItems,
     eat(type) {
