@@ -143,3 +143,13 @@ html body .fz .fz-x{border:0;background:none!important;color:#9aa8b3!important;p
 .fz-fixbox{display:grid;gap:8px;margin-top:12px}.fz-fixbox textarea{border:1px solid var(--line);border-radius:12px;padding:10px;font:inherit;font-size:15px;resize:vertical}
 .fz-ok{background:#eef8f6;border-radius:12px;padding:10px 12px;font-weight:700}
 .fz-sheet-h{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:6px}.fz-sheet-h small{color:var(--muted);font-weight:800;font-size:11px}.fz-sheet-h h3{margin:2px 0 0}.fz-sheet-h>b{font-size:20px;white-space:nowrap}
+
+html body .fz .fz-edit{flex:none;width:34px;height:34px;border-radius:10px;border:1px solid var(--line)!important;background:#fff!important;color:#5b6b78!important;display:grid;place-items:center;padding:0!important;min-height:0;margin-left:4px}
+.fz-forecast .fz-fc-main{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:10px 0 12px}
+.fz-forecast .fz-fc-main div{flex:1;min-width:0}.fz-forecast .fz-fc-main small{display:block;color:var(--muted);font-size:12px;font-weight:700}
+.fz-forecast .fz-fc-main b{display:block;font-size:17px;white-space:nowrap}.fz-forecast .fz-fc-main div:last-child b{color:#176c7a;font-size:19px}
+.fz-forecast .fz-fc-main>span{color:#9aa8b3}
+.fz-head>div{display:flex;gap:6px}
+
+.fz-up .fz-cn small.fz-run{color:#176c7a;font-weight:700}
+html body .fz .fz-chip.fz-chip-out{background:#e6a23b!important;border-color:#e6a23b!important;color:#fff!important}

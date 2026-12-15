@@ -109,80 +109,70 @@
   // Próximos pagos: lo que se repite (con su ritmo) + lo que añades a mano.
   const addDays = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
   const todayStr = () => new Date().toISOString().slice(0, 10);
-  function upcoming(scoped) {
-    const since = addDays(todayStr(), -150), groups = {};
-    const noPago = new Set([...get(K.nopago, []), ...(S.data?.descartados || [])]);
-    for (const r of scoped) {
-      if (r.eur == null || r.date < since || r.parent || r.group === 'interno' || r.merchant === 'Comisión Wise' || r.cat === 'personal.banco') continue;
-      (groups[(r.eur > 0 ? 'in|' : 'out|') + r.key] ||= []).push(r);
-    }
-    const out = [];
-    for (const list of Object.values(groups)) {
-      const r0 = list[0], income = r0.eur > 0;
-      const fixedCat = ['personal.suscripciones', 'klimb.suscripciones', 'klimb.ia', 'klimb.mentoria', 'personal.formacion', 'personal.hogar'].includes(r0.cat);
-      // Solo lo que de verdad se repite: suscripciones, cuotas e ingresos. Las transferencias a personas no se proyectan.
-      if (income ? !r0.cat.startsWith('ingresos.') || ['ingresos.reembolsos', 'ingresos.otros', 'ingresos.transferencias'].includes(r0.cat) : !fixedCat) continue;
-      if (noPago.has(r0.key)) continue;
-      if (list.length < (income || fixedCat ? 2 : 3)) continue;
-      const vals = list.map(r => Math.abs(r.eur)), mean = vals.reduce((a, b) => a + b, 0) / vals.length;
-      if (!income && !fixedCat && Math.sqrt(vals.reduce((a, b) => a + (b - mean) ** 2, 0) / vals.length) / mean > .35) continue;
-      const dates = [...new Set(list.map(r => r.date))].sort();
-      if (dates.length < 2) continue;
-      const gaps = dates.slice(1).map((d, i) => (Date.parse(d) - Date.parse(dates[i])) / 864e5).sort((a, b) => a - b);
-      const gap = gaps[Math.floor(gaps.length / 2)];
-      if (gap < 6 || gap > 40) continue;
-      const last = list.reduce((a, b) => a.date > b.date ? a : b);
-      const recent = list.filter(r => r.date >= addDays(last.date, -gap * 2 - 3));
-      const amount = recent.reduce((n, r) => n + r.eur, 0) / Math.max(1, new Set(recent.map(r => r.date)).size);
-      if (last.date < addDays(todayStr(), -(gap * 2 + 7))) continue; // dejó de repetirse
-      if (!income && scoped.some(r => r.key === r0.key && r.eur > 0 && r.date >= last.date)) continue; // te lo devolvieron: cancelado
-      let next = addDays(last.date, Math.round(gap));
-      while (next < addDays(todayStr(), -3)) next = addDays(next, Math.round(gap));
-      if (next > addDays(todayStr(), 35)) continue;
-      out.push({who: last.merchant, key: last.key, cat: last.cat, amount: Math.round(amount * 100) / 100, date: next, every: Math.round(gap), auto: true,
-        hist: list.slice().sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6).map(r => ({date: r.date, eur: r.eur}))});
-    }
-    // Lo confirmado (por email, contrato…) manda sobre la estimación del mismo pagador.
-    const fixed = (S.data?.proximos || []).filter(x => x.date >= addDays(todayStr(), -3));
-    const hide = fixed.map(x => String(x.match || '').toUpperCase()).filter(Boolean);
-    for (let i = out.length - 1; i >= 0; i--) if (hide.some(h => out[i].who.toUpperCase().includes(h))) out.splice(i, 1);
-    for (const x of fixed) out.push({who: x.who, key: 'conf:' + x.who, amount: Number(x.amount), date: x.date, note: x.note || '', fuente: x.fuente || '', auto: false, confirmed: true, id: ''});
-    for (const x of get(K.manual, [])) if (x.date >= addDays(todayStr(), -7)) out.push({...x, auto: false});
-    return out.sort((a, b) => a.date.localeCompare(b.date));
+  // Próximos: solo tus pagos fijos (lista que me diste), lo confirmado por email y lo que añades tú. Nada adivinado.
+  const HORIZON = 35;
+  function nextDate(dia, from) {
+    const [y, m] = from.split('-').map(Number);
+    const mk = (yy, mm) => { const last = new Date(Date.UTC(yy, mm, 0)).getUTCDate(); return `${yy}-${String(mm).padStart(2, '0')}-${String(Math.min(dia, last)).padStart(2, '0')}`; };
+    let d = mk(y, m); if (d < from) d = m === 12 ? mk(y + 1, 1) : mk(y, m + 1);
+    return d;
   }
+  function upcoming(scoped) {
+    const today = todayStr(), end = addDays(today, HORIZON), out = [];
+    const off = new Set([...get(K.nopago, []), ...(S.data?.descartados || [])]);
+    for (const f of S.data?.fijos || []) {
+      const key = 'fijo:' + f.who;
+      if (off.has(key) || f.eur == null) continue;
+      // Si ya lo pagaste este ciclo (movimiento parecido en los últimos 20 días), toca el siguiente.
+      const paid = f.key ? scoped.filter(r => r.key === f.key && r.eur < 0 && r.date > addDays(today, -20)).sort((a, b) => b.date.localeCompare(a.date))[0] : null;
+      let d = nextDate(f.dia, paid ? addDays(paid.date, 5) : today);
+      for (let n = 0; d <= end && n < 3; n++) {
+        out.push({who: f.who, key, cat: f.cat, amount: -Math.round(f.eur * 100) / 100, orig: f.currency !== 'EUR' ? `${f.amount} ${f.currency}` : '', date: d, dia: f.dia, note: f.nota || '', fijo: true, paid: paid?.date || ''});
+        d = nextDate(f.dia, addDays(d, 1));
+      }
+    }
+    for (const x of S.data?.proximos || []) if (x.date >= addDays(today, -3) && !off.has('conf:' + x.who)) out.push({who: x.who, key: 'conf:' + x.who, amount: Number(x.amount), date: x.date, note: x.note || '', fuente: x.fuente || '', confirmed: true, id: ''});
+    for (const x of get(K.manual, [])) if (x.date >= addDays(today, -7)) out.push({...x, key: 'man:' + x.id, manual: true});
+    return out.sort((a, b) => a.date.localeCompare(b.date) || b.amount - a.amount);
+  }
+  const balanceNow = () => (S.data?.accounts || []).reduce((n, a) => n + (a.eur || 0), 0);
 
   function nextTab(scoped) {
-    const list = upcoming(scoped), ins = list.filter(x => x.amount > 0), outs = list.filter(x => x.amount < 0);
-    const sum = l => l.reduce((n, x) => n + x.amount, 0);
+    const list = upcoming(scoped), now = balanceNow();
     S.ui.upList = list;
-    const row = (x, i) => `<div class="fz-up ${x.amount > 0 ? 'in' : ''}" role="button" tabindex="0" onclick="if(!event.target.closest('.fz-x'))SebasFinanzasUI.whatIs(${list.indexOf(x)})">${x.auto ? ico(x.cat) : `<span class="fz-ico" style="--c:#e6a23b">${x.amount > 0 ? '💶' : '🧾'}</span>`}
-      <span class="fz-cn"><b>${esc(x.who)}</b><small>${dayName(x.date)}${x.auto ? ` · cada ~${x.every} días · estimado` : x.confirmed ? ' · confirmado' : ' · añadido por ti'}${x.note ? ' · ' + esc(x.note) : ''}</small></span>
-      <b class="${x.amount > 0 ? 'pos' : ''}">${eur(x.amount, true)}</b><span class="fz-more">›</span>${x.auto || x.confirmed ? '' : `<button class="fz-x" onclick="SebasFinanzasUI.delNext('${esc(x.id)}')" aria-label="Quitar">✕</button>`}</div>`;
-    return `<section class="card fz-next">
-        <div class="fz-io fz-io-light"><div><small>Te van a entrar</small><b class="pos">${eur(sum(ins), true)}</b></div><div><small>Vas a pagar</small><b>${eur(sum(outs))}</b></div></div>
-        <p class="muted fz-small">Próximos 35 días. Lo estimado sale de tus pagos que se repiten; lo que añades tú se queda hasta que llegue.</p>
+    let run = now, low = {v: now, d: todayStr()};
+    const withRun = list.map(x => { run += x.amount; if (run < low.v) low = {v: run, d: x.date}; return {...x, run}; });
+    const at = d => now + list.filter(x => x.date <= d).reduce((n, x) => n + x.amount, 0);
+    const t = todayStr(), eom = (() => { const [y, m] = t.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); })();
+    const ins = list.filter(x => x.amount > 0).reduce((n, x) => n + x.amount, 0), outs = list.filter(x => x.amount < 0).reduce((n, x) => n + x.amount, 0);
+    const row = x => `<div class="fz-up ${x.amount > 0 ? 'in' : ''}">${x.fijo ? ico(x.cat) : `<span class="fz-ico" style="--c:${x.amount > 0 ? '#249887' : '#e6a23b'}">${x.amount > 0 ? '💶' : '🧾'}</span>`}
+      <span class="fz-cn"><b>${esc(x.who)}</b><small>${dayName(x.date)}${x.orig ? ' · ' + esc(x.orig) : ''}</small><small class="fz-run">quedas en ${eur(x.run)}</small></span>
+      <b class="${x.amount > 0 ? 'pos' : ''}">${eur(x.amount, true)}</b>
+      <button class="fz-edit" onclick="SebasFinanzasUI.whatIs(${list.findIndex(y => y.key === x.key && y.date === x.date)})" aria-label="Corregir ${esc(x.who)}"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button></div>`;
+    return `<section class="card fz-forecast">
+        <span class="eyebrow">PREVISIÓN DE SALDO</span>
+        <div class="fz-fc-main"><div><small>Hoy</small><b>${eur(now)}</b></div><span>→</span><div><small>Fin de mes</small><b>${eur(at(eom))}</b></div><span>→</span><div><small>En ${HORIZON} días</small><b>${eur(at(addDays(t, HORIZON)))}</b></div></div>
+        <div class="fz-io fz-io-light"><div><small>Te entra</small><b class="pos">${eur(ins, true)}</b></div><div><small>Pagas</small><b>${eur(outs)}</b></div></div>
+        <p class="muted fz-small">${low.v < now ? `Punto más bajo: <b>${eur(low.v)}</b> el ${dayName(low.d)}. ` : ''}Saldo de todas tus cuentas de Wise + cobros − pagos fijos. No cuenta tus gastos del día a día.</p>
       </section>
-      <section class="card fz-cats"><div class="fz-head"><h2>Por cobrar</h2><button class="fz-chip on" onclick="SebasFinanzasUI.addNext('in')">+ Me tienen que pagar</button></div>
-        ${S.ui.adding === 'in' ? addForm('in') : ''}${ins.map(row).join('') || '<p class="muted">Nada pendiente de cobro.</p>'}</section>
       ${S.ui.what != null && list[S.ui.what] ? whatSheet(list[S.ui.what]) : S.ui.sentWhat ? `<p class="fz-ok">✓ ${esc(S.ui.sentWhat)}</p>` : ''}
-      <section class="card fz-cats"><div class="fz-head"><h2>Por pagar</h2><button class="fz-chip" onclick="SebasFinanzasUI.addNext('out')">+ Añadir pago</button></div>
-        ${S.ui.adding === 'out' ? addForm('out') : ''}${outs.map(row).join('') || '<p class="muted">Sin pagos previstos.</p>'}</section>`;
+      <section class="card fz-cats"><div class="fz-head"><h2>Calendario</h2><div><button class="fz-chip on" onclick="SebasFinanzasUI.addNext('in')">+ Cobro</button> <button class="fz-chip on fz-chip-out" onclick="SebasFinanzasUI.addNext('out')">+ Pago</button></div></div>
+        ${S.ui.adding ? addForm(S.ui.adding) : ''}${withRun.map(row).join('') || '<p class="muted">Nada previsto.</p>'}</section>`;
   }
-  // Al tocar un próximo pago: qué es, de dónde sale la cifra y cómo pedir que se corrija.
+
+  // Ventana del lápiz: qué es, de dónde sale y cómo corregirlo.
   function whatSheet(x) {
-    const why = x.auto
-      ? `<p>Lo he <b>estimado</b> porque ${x.amount > 0 ? 'recibes' : 'pagas'} a <b>${esc(x.who)}</b> cada ~${x.every} días (${esc(catName(x.cat))}). No es una factura ni un aviso: es una suposición por el patrón de tus movimientos.</p>
-         <div class="fz-hist"><small>Últimos movimientos en los que me baso</small>${x.hist.map(h => `<div><span>${dayName(h.date)}</span><b>${eur(h.eur, true)}</b></div>`).join('')}</div>`
+    const why = x.fijo ? `<p>Es uno de tus <b>pagos fijos</b>: se paga el día ${x.dia} de cada mes${x.orig ? ` (${esc(x.orig)}, al cambio de hoy)` : ''}.${x.paid ? ` El último lo pagaste el ${dayName(x.paid)}.` : ''}</p>${x.note ? `<p class="muted">${esc(x.note)}</p>` : ''}`
       : x.confirmed ? `<p><b>Confirmado</b>${x.fuente ? ' por ' + esc(x.fuente) : ''}.</p>${x.note ? `<p class="muted">${esc(x.note)}</p>` : ''}`
       : `<p>Lo <b>añadiste tú</b> a mano.</p>${x.note ? `<p class="muted">${esc(x.note)}</p>` : ''}`;
     return `<div class="fz-sheet-bg" onclick="SebasFinanzasUI.whatIs(null)"></div>
-    <div class="fz-sheet" role="dialog" aria-modal="true" aria-label="Qué es este pago">
-      <div class="fz-sheet-h"><div><small>${x.amount > 0 ? 'POR COBRAR' : 'POR PAGAR'} · ${dayName(x.date)}</small><h3>${esc(x.who)}</h3></div><b class="${x.amount > 0 ? 'pos' : ''}">${eur(x.amount, true)}</b></div>
+    <div class="fz-sheet" role="dialog" aria-modal="true" aria-label="Corregir ${esc(x.who)}">
+      <div class="fz-sheet-h"><div><small>${x.amount > 0 ? 'COBRO' : 'PAGO'} · ${dayName(x.date)}</small><h3>${esc(x.who)}</h3></div><b class="${x.amount > 0 ? 'pos' : ''}">${eur(x.amount, true)}</b></div>
       ${why}
       ${S.ui.sentWhat ? `<p class="fz-ok">✓ ${esc(S.ui.sentWhat)}</p>` : `
-      <div class="fz-fixbox"><textarea id="fz-why" rows="3" placeholder="¿Qué está mal? Ej.: «esto no es un pago, fue un préstamo puntual» o «son 50 €, no 95»"></textarea>
-        <button class="primary" onclick="SebasFinanzasUI.askFix(false)">Pedir corrección</button>
-        ${x.auto ? '<button onclick="SebasFinanzasUI.askFix(true)">No es un pago que se repita · quitar</button>' : ''}</div>`}
+      <div class="fz-fixbox"><textarea id="fz-why" rows="3" placeholder="¿Qué está mal? Ej.: «son 50 €» o «se paga el día 5»"></textarea>
+        <button class="primary" onclick="SebasFinanzasUI.askFix(false)">Enviar corrección</button>
+        ${x.manual ? `<button onclick="SebasFinanzasUI.delNext('${esc(x.id)}');SebasFinanzasUI.whatIs(null)">Borrar</button>` : '<button onclick="SebasFinanzasUI.askFix(true)">No lo pago / no lo cobro · quitar</button>'}</div>`}
     </div>`;
   }
   const catName = c => F.BY_ID?.[c]?.name || c || '';
