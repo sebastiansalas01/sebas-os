@@ -110,7 +110,22 @@
   const addDays = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
   const todayStr = () => new Date().toISOString().slice(0, 10);
   // Próximos: solo tus pagos fijos (lista que me diste), lo confirmado por email y lo que añades tú. Nada adivinado.
-  const HORIZON = 35;
+  // Hasta el final del mes que viene.
+  const eomOf = (d, plus = 0) => { const [y, m] = d.split('-').map(Number); return new Date(Date.UTC(y, m + plus, 0)).toISOString().slice(0, 10); };
+  const MES = d => new Date(d + 'T12:00:00').toLocaleDateString('es-ES', {month: 'long'});
+  // Gasto habitual al mes (personal y KLIMB): últimos 60 días, sin pagos fijos, sin pagos a personas
+  // y sin compras sueltas de más de 150 €. Se puede cambiar con el lápiz.
+  function habitual(scoped) {
+    const fk = new Set((S.data?.fijos || []).map(f => f.key).filter(Boolean)), since = addDays(todayStr(), -60), g = {personal: 0, klimb: 0};
+    for (const r of scoped) {
+      if (r.date < since || r.eur == null || !(r.group in g) || r.cat === 'personal.personas' || fk.has(r.key) || (!r.parent && r.eur < -150)) continue;
+      g[r.group] -= r.eur;
+    }
+    const ed = get(K.edits, {});
+    return ['personal', 'klimb'].map(k => ({k, key: 'hab:' + k, who: k === 'klimb' ? 'Gasto habitual de KLIMB' : 'Gasto habitual personal',
+      mes: ed['hab:' + k]?.amount != null ? Math.abs(ed['hab:' + k].amount) : S.data?.habitual?.[k] != null ? Number(S.data.habitual[k]) : Math.max(0, Math.round(g[k] / 2)),
+      editado: ed['hab:' + k]?.amount != null || S.data?.habitual?.[k] != null, habitual: true}));
+  }
   function nextDate(dia, from) {
     const [y, m] = from.split('-').map(Number);
     const mk = (yy, mm) => { const last = new Date(Date.UTC(yy, mm, 0)).getUTCDate(); return `${yy}-${String(mm).padStart(2, '0')}-${String(Math.min(dia, last)).padStart(2, '0')}`; };
@@ -118,7 +133,7 @@
     return d;
   }
   function upcoming(scoped) {
-    const today = todayStr(), end = addDays(today, HORIZON), out = [];
+    const today = todayStr(), end = eomOf(today, 1), out = [];
     const off = new Set([...get(K.nopago, []), ...(S.data?.descartados || [])]);
     for (const f of S.data?.fijos || []) {
       const key = 'fijo:' + f.who;
@@ -140,45 +155,60 @@
   const balanceNow = () => (S.data?.accounts || []).reduce((n, a) => n + (a.eur || 0), 0);
 
   function nextTab(scoped) {
-    const list = upcoming(scoped), now = balanceNow();
-    S.ui.upList = list;
-    let run = now, low = {v: now, d: todayStr()};
-    const withRun = list.map(x => { run += x.amount; if (run < low.v) low = {v: run, d: x.date}; return {...x, run}; });
-    const at = d => now + list.filter(x => x.date <= d).reduce((n, x) => n + x.amount, 0);
-    const t = todayStr(), eom = (() => { const [y, m] = t.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); })();
-    const ins = list.filter(x => x.amount > 0).reduce((n, x) => n + x.amount, 0), outs = list.filter(x => x.amount < 0).reduce((n, x) => n + x.amount, 0);
+    const list = upcoming(scoped), now = balanceNow(), hab = habitual(scoped);
+    S.ui.upList = [...list, ...hab];
+    const t = todayStr(), e1 = eomOf(t), e2 = eomOf(t, 1);
+    const daily = hab.reduce((n, h) => n + h.mes, 0) / 30;
+    const daysTo = d => Math.max(0, (Date.parse(d) - Date.parse(t)) / 864e5);
+    const at = d => now + list.filter(x => x.date <= d).reduce((n, x) => n + x.amount, 0) - daily * daysTo(d);
+    let low = {v: now, d: t};
+    const withRun = list.map(x => { const run = at(x.date); if (run < low.v) low = {v: run, d: x.date}; return {...x, run}; });
+    if (at(e2) < low.v) low = {v: at(e2), d: e2};
+    const nm = list.filter(x => x.date > e1 && x.date <= e2);
+    const ins = nm.filter(x => x.amount > 0).reduce((n, x) => n + x.amount, 0), fixed = nm.filter(x => x.amount < 0).reduce((n, x) => n + x.amount, 0);
+    const idx = x => S.ui.upList.indexOf(x);
+    const pencil = (i, who) => `<button class="fz-edit" onclick="SebasFinanzasUI.whatIs(${i})" aria-label="Corregir ${esc(who)}"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>`;
     const row = x => `<div class="fz-up ${x.amount > 0 ? 'in' : ''}">${x.fijo ? ico(x.cat) : `<span class="fz-ico" style="--c:${x.amount > 0 ? '#249887' : '#e6a23b'}">${x.amount > 0 ? '💶' : '🧾'}</span>`}
-      <span class="fz-cn"><b>${esc(x.who)}</b><small>${dayName(x.date)}${x.orig ? ' · ' + esc(x.orig) : ''}</small><small class="fz-run">quedas en ${eur(x.run)}</small></span>
+      <span class="fz-cn"><b>${esc(x.who)}</b><small>${dayName(x.date)}${x.orig ? ' · ' + esc(x.orig) : ''}</small><small class="fz-run">quedas en ~${eur(x.run)}</small></span>
       ${x.porConfirmar ? '<b class="fz-tbd">por confirmar</b>' : `<b class="${x.amount > 0 ? 'pos' : ''}">${eur(x.amount, true)}</b>`}
-      <button class="fz-edit" onclick="SebasFinanzasUI.whatIs(${list.findIndex(y => y.key === x.key && y.date === x.date)})" aria-label="Corregir ${esc(x.who)}"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button></div>`;
+      ${pencil(list.indexOf(x), x.who)}</div>`;
+    const habRow = h => `<div class="fz-up"><span class="fz-ico" style="--c:${h.k === 'klimb' ? '#e6a23b' : '#176c7a'}">${h.k === 'klimb' ? '🚀' : '🧺'}</span>
+      <span class="fz-cn"><b>${esc(h.who)}</b><small>${h.editado ? 'puesto por ti' : 'media de tus últimos 60 días'}</small></span>
+      <b>${eur(-h.mes)}<small class="fz-permes">/mes</small></b>${pencil(idx(h), h.who)}</div>`;
     return `<section class="card fz-forecast">
         <span class="eyebrow">PREVISIÓN DE SALDO</span>
-        <div class="fz-fc-main"><div><small>Hoy</small><b>${eur(now)}</b></div><span>→</span><div><small>Fin de mes</small><b>${eur(at(eom))}</b></div><span>→</span><div><small>En ${HORIZON} días</small><b>${eur(at(addDays(t, HORIZON)))}</b></div></div>
-        <div class="fz-io fz-io-light"><div><small>Te entra</small><b class="pos">${eur(ins, true)}</b></div><div><small>Pagas</small><b>${eur(outs)}</b></div></div>
+        <div class="fz-fc-main"><div><small>Hoy</small><b>${eur(now)}</b></div><span>→</span><div><small>Fin de ${MES(e1)}</small><b>${eur(at(e1))}</b></div><span>→</span><div><small>Fin de ${MES(e2)}</small><b>${eur(at(e2))}</b></div></div>
+        <div class="fz-fc-break"><small>En ${MES(e2)}:</small>
+          <div><span>Entra</span><b class="pos">${eur(ins, true)}</b></div>
+          <div><span>Pagos fijos</span><b>${eur(fixed)}</b></div>
+          ${hab.map(h => `<div><span>${esc(h.who)}</span><b>${eur(-h.mes)}</b></div>`).join('')}
+          <div class="tot"><span>Te queda ese mes</span><b class="${ins + fixed - hab.reduce((n, h) => n + h.mes, 0) >= 0 ? 'pos' : 'neg'}">${eur(ins + fixed - hab.reduce((n, h) => n + h.mes, 0), true)}</b></div></div>
         ${list.some(x => x.porConfirmar) ? `<p class="fz-warn">Falta la cifra de: ${esc(list.filter(x => x.porConfirmar).map(x => x.who).join(', '))}. No cuenta hasta que la pongas con ✏️.</p>` : ''}
-        <p class="muted fz-small">${low.v < now ? `Punto más bajo: <b>${eur(low.v)}</b> el ${dayName(low.d)}. ` : ''}Saldo de todas tus cuentas de Wise + cobros − pagos fijos. No cuenta tus gastos del día a día.</p>
+        <p class="muted fz-small">${low.v < now ? `Punto más bajo: <b>${eur(low.v)}</b> el ${dayName(low.d)}. ` : ''}Saldo de tus cuentas de Wise + cobros − pagos fijos − tu gasto habitual. Los pagos a personas y las compras sueltas grandes no se prevén.</p>
       </section>
-      ${S.ui.what != null && list[S.ui.what] ? whatSheet(list[S.ui.what]) : S.ui.sentWhat ? `<p class="fz-ok">✓ ${esc(S.ui.sentWhat)}</p>` : ''}
+      ${S.ui.what != null && S.ui.upList[S.ui.what] ? whatSheet(S.ui.upList[S.ui.what]) : S.ui.sentWhat ? `<p class="fz-ok">✓ ${esc(S.ui.sentWhat)}</p>` : ''}
       <section class="card fz-cats"><div class="fz-head"><h2>Calendario</h2><div><button class="fz-chip on" onclick="SebasFinanzasUI.addNext('in')">+ Cobro</button> <button class="fz-chip on fz-chip-out" onclick="SebasFinanzasUI.addNext('out')">+ Pago</button></div></div>
-        ${S.ui.adding ? addForm(S.ui.adding) : ''}${withRun.map(row).join('') || '<p class="muted">Nada previsto.</p>'}</section>`;
+        ${S.ui.adding ? addForm(S.ui.adding) : ''}${withRun.map(row).join('') || '<p class="muted">Nada previsto.</p>'}</section>
+      <section class="card fz-cats"><div class="fz-head"><h2>Gasto del día a día</h2></div>${hab.map(habRow).join('')}</section>`;
   }
 
   // Ventana del lápiz: qué es, de dónde sale y cómo corregirlo.
   function whatSheet(x) {
-    const why = x.fijo ? `<p>Es uno de tus <b>pagos fijos</b>: se paga el día ${x.dia} de cada mes${x.orig ? ` (${esc(x.orig)}, al cambio de hoy)` : ''}.${x.paid ? ` El último lo pagaste el ${dayName(x.paid)}.` : ''}</p>${x.note ? `<p class="muted">${esc(x.note)}</p>` : ''}`
+    const why = x.habitual ? `<p>Es lo que sueles gastar al mes en ${x.k === 'klimb' ? 'KLIMB (anuncios, producto, herramientas)' : 'tu día a día (súper, comer fuera, transporte, compras…)'}, ${x.editado ? 'según la cifra que pusiste tú' : 'calculado con tus últimos 60 días sin pagos fijos, sin pagos a personas y sin compras sueltas de más de 150 €'}. Pon tu cifra si no te cuadra.</p>`
+      : x.fijo ? `<p>Es uno de tus <b>pagos fijos</b>: se paga el día ${x.dia} de cada mes${x.orig ? ` (${esc(x.orig)}, al cambio de hoy)` : ''}.${x.paid ? ` El último lo pagaste el ${dayName(x.paid)}.` : ''}</p>${x.note ? `<p class="muted">${esc(x.note)}</p>` : ''}`
       : x.confirmed ? `<p><b>Confirmado</b>${x.fuente ? ' por ' + esc(x.fuente) : ''}.</p>${x.note ? `<p class="muted">${esc(x.note)}</p>` : ''}`
       : `<p>Lo <b>añadiste tú</b> a mano.</p>${x.note ? `<p class="muted">${esc(x.note)}</p>` : ''}`;
     return `<div class="fz-sheet-bg" onclick="SebasFinanzasUI.whatIs(null)"></div>
     <div class="fz-sheet" role="dialog" aria-modal="true" aria-label="Corregir ${esc(x.who)}">
-      <div class="fz-sheet-h"><div><small>${x.amount > 0 ? 'COBRO' : 'PAGO'} · ${dayName(x.date)}</small><h3>${esc(x.who)}</h3></div><b class="${x.amount > 0 ? 'pos' : ''}">${eur(x.amount, true)}</b></div>
+      <div class="fz-sheet-h"><div><small>${x.habitual ? 'AL MES' : (x.amount > 0 ? 'COBRO' : 'PAGO') + ' · ' + dayName(x.date)}</small><h3>${esc(x.who)}</h3></div><b class="${x.amount > 0 ? 'pos' : ''}">${x.habitual ? eur(-x.mes) : eur(x.amount, true)}</b></div>
       ${why}
       ${S.ui.sentWhat ? `<p class="fz-ok">✓ ${esc(S.ui.sentWhat)}</p>` : `
       <div class="fz-fixbox">
-        <div class="fz-editrow"><label>Importe (€)<input id="fz-e-amt" type="number" inputmode="decimal" step="0.01" value="${x.porConfirmar ? '' : Math.abs(x.amount).toFixed(2)}" placeholder="0,00"></label>
-          ${x.fijo ? '' : `<label>Fecha<input id="fz-e-date" type="date" value="${x.date}"></label>`}</div>
+        <div class="fz-editrow"><label>Importe (€)<input id="fz-e-amt" type="number" inputmode="decimal" step="0.01" value="${x.porConfirmar ? '' : Math.abs(x.habitual ? x.mes : x.amount).toFixed(2)}" placeholder="0,00"></label>
+          ${x.fijo || x.habitual ? '' : `<label>Fecha<input id="fz-e-date" type="date" value="${x.date}"></label>`}</div>
         <textarea id="fz-why" rows="2" placeholder="Algo más (opcional): «se paga el día 5», «ya está pagado»…"></textarea>
         <button class="primary" onclick="SebasFinanzasUI.askFix(false)">Guardar</button>
-        ${x.manual ? `<button onclick="SebasFinanzasUI.delNext('${esc(x.id)}');SebasFinanzasUI.whatIs(null)">Borrar</button>` : '<button onclick="SebasFinanzasUI.askFix(true)">No lo pago / no lo cobro · quitar</button>'}</div>`}
+        ${x.habitual ? '' : x.manual ? `<button onclick="SebasFinanzasUI.delNext('${esc(x.id)}');SebasFinanzasUI.whatIs(null)">Borrar</button>` : '<button onclick="SebasFinanzasUI.askFix(true)">No lo pago / no lo cobro · quitar</button>'}</div>`}
     </div>`;
   }
   const catName = c => F.BY_ID?.[c]?.name || c || '';
@@ -378,10 +408,11 @@
       const texto = (document.getElementById('fz-why')?.value || '').trim().slice(0, 500);
       const rawAmt = (document.getElementById('fz-e-amt')?.value || '').replace(',', '.'), newDate = document.getElementById('fz-e-date')?.value || '';
       const amt = rawAmt === '' ? null : Math.abs(Number(rawAmt));
-      const sign = x.amount ? Math.sign(x.amount) : (x.key.startsWith('conf:') ? 1 : -1);
-      const changed = (amt != null && amt >= 0 && Math.abs(amt * sign - x.amount) > .004) || (newDate && newDate !== x.date);
+      const sign = x.habitual ? -1 : x.amount ? Math.sign(x.amount) : (x.key.startsWith('conf:') ? 1 : -1);
+      const cur = x.habitual ? -x.mes : x.amount;
+      const changed = (amt != null && amt >= 0 && Math.abs(amt * sign - cur) > .004) || (!!newDate && newDate !== x.date);
       if (!remove && !texto && !changed) { S.ui.what = null; render(); return; }
-      if (!remove && changed) { const ed = get(K.edits, {}); ed[x.key] = {amount: amt != null ? amt * sign : null, date: newDate || null, until: addDays(newDate || x.date, 40)}; put(K.edits, ed); }
+      if (!remove && changed) { const ed = get(K.edits, {}); ed[x.key] = {amount: amt != null ? amt * sign : null, date: newDate || null, until: x.habitual ? '9999-12-31' : addDays(newDate || x.date, 40)}; put(K.edits, ed); }
       if (remove && x.key) put(K.nopago, [...new Set([...get(K.nopago, []), x.key])]);
       const ok = await sendAsk({tipo: remove ? 'descartar' : 'corregir', who: x.who, key: x.key || '', amount: x.amount, date: x.date, importe: changed && amt != null ? amt * sign : null, fecha: changed ? newDate || null : null, texto});
       S.ui.what = null;
