@@ -444,7 +444,7 @@
     pairState = '';
   }
   const activeTabIsFinanzas = () => { try { return activeTab === 'finanzas'; } catch { return false; } };
-  setTimeout(autoPair, 800);
+  if (globalThis.crypto?.getRandomValues && typeof globalThis.fetch === 'function') setTimeout(() => autoPair().catch(() => { pairState = ''; }), 800);
 
   globalThis.SebasFinanzasUI = {
     screen, render, load,
