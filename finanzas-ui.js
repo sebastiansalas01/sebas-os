@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   const F = globalThis.SebasFinanzas;
-  const K = {key: 'sebasFinanzasKeyV1', url: 'sebasFinanzasUrlV1', cache: 'sebasFinanzasCacheV1', ui: 'sebasFinanzasUiV1', fix: 'sebasFinanzasFixV1', budget: 'sebasFinanzasBudgetV1', manual: 'sebasFinanzasProximosV1', nopago: 'sebasFinanzasNoPagoV1'};
+  const K = {key: 'sebasFinanzasKeyV1', url: 'sebasFinanzasUrlV1', cache: 'sebasFinanzasCacheV1', ui: 'sebasFinanzasUiV1', fix: 'sebasFinanzasFixV1', budget: 'sebasFinanzasBudgetV1', manual: 'sebasFinanzasProximosV1', nopago: 'sebasFinanzasNoPagoV1', edits: 'sebasFinanzasEditsV1'};
   const DEFAULT_URL = 'https://sebas-os-finanzas.inessevilla.workers.dev';
   const get = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
   const put = (k, v) => localStorage.setItem(k, JSON.stringify(v));
@@ -131,8 +131,10 @@
         d = nextDate(f.dia, addDays(d, 1));
       }
     }
-    for (const x of S.data?.proximos || []) if (x.date >= addDays(today, -3) && !off.has('conf:' + x.who)) out.push({who: x.who, key: 'conf:' + x.who, amount: Number(x.amount), date: x.date, note: x.note || '', fuente: x.fuente || '', confirmed: true, id: ''});
+    for (const x of S.data?.proximos || []) if (x.date >= addDays(today, -3) && !off.has('conf:' + x.who)) out.push({who: x.who, key: 'conf:' + x.who, amount: Number(x.amount) || 0, porConfirmar: !!x.porConfirmar, date: x.date, note: x.note || '', fuente: x.fuente || '', confirmed: !x.porConfirmar, id: ''});
     for (const x of get(K.manual, [])) if (x.date >= addDays(today, -7)) out.push({...x, key: 'man:' + x.id, manual: true});
+    const ed = get(K.edits, {});
+    for (const x of out) { const e = ed[x.key]; if (e && e.until >= todayStr()) { if (e.amount != null) { x.amount = e.amount; x.porConfirmar = false; } if (e.date && !x.fijo) x.date = e.date; x.editado = true; } }
     return out.sort((a, b) => a.date.localeCompare(b.date) || b.amount - a.amount);
   }
   const balanceNow = () => (S.data?.accounts || []).reduce((n, a) => n + (a.eur || 0), 0);
@@ -147,12 +149,13 @@
     const ins = list.filter(x => x.amount > 0).reduce((n, x) => n + x.amount, 0), outs = list.filter(x => x.amount < 0).reduce((n, x) => n + x.amount, 0);
     const row = x => `<div class="fz-up ${x.amount > 0 ? 'in' : ''}">${x.fijo ? ico(x.cat) : `<span class="fz-ico" style="--c:${x.amount > 0 ? '#249887' : '#e6a23b'}">${x.amount > 0 ? '💶' : '🧾'}</span>`}
       <span class="fz-cn"><b>${esc(x.who)}</b><small>${dayName(x.date)}${x.orig ? ' · ' + esc(x.orig) : ''}</small><small class="fz-run">quedas en ${eur(x.run)}</small></span>
-      <b class="${x.amount > 0 ? 'pos' : ''}">${eur(x.amount, true)}</b>
+      ${x.porConfirmar ? '<b class="fz-tbd">por confirmar</b>' : `<b class="${x.amount > 0 ? 'pos' : ''}">${eur(x.amount, true)}</b>`}
       <button class="fz-edit" onclick="SebasFinanzasUI.whatIs(${list.findIndex(y => y.key === x.key && y.date === x.date)})" aria-label="Corregir ${esc(x.who)}"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button></div>`;
     return `<section class="card fz-forecast">
         <span class="eyebrow">PREVISIÓN DE SALDO</span>
         <div class="fz-fc-main"><div><small>Hoy</small><b>${eur(now)}</b></div><span>→</span><div><small>Fin de mes</small><b>${eur(at(eom))}</b></div><span>→</span><div><small>En ${HORIZON} días</small><b>${eur(at(addDays(t, HORIZON)))}</b></div></div>
         <div class="fz-io fz-io-light"><div><small>Te entra</small><b class="pos">${eur(ins, true)}</b></div><div><small>Pagas</small><b>${eur(outs)}</b></div></div>
+        ${list.some(x => x.porConfirmar) ? `<p class="fz-warn">Falta la cifra de: ${esc(list.filter(x => x.porConfirmar).map(x => x.who).join(', '))}. No cuenta hasta que la pongas con ✏️.</p>` : ''}
         <p class="muted fz-small">${low.v < now ? `Punto más bajo: <b>${eur(low.v)}</b> el ${dayName(low.d)}. ` : ''}Saldo de todas tus cuentas de Wise + cobros − pagos fijos. No cuenta tus gastos del día a día.</p>
       </section>
       ${S.ui.what != null && list[S.ui.what] ? whatSheet(list[S.ui.what]) : S.ui.sentWhat ? `<p class="fz-ok">✓ ${esc(S.ui.sentWhat)}</p>` : ''}
@@ -170,8 +173,11 @@
       <div class="fz-sheet-h"><div><small>${x.amount > 0 ? 'COBRO' : 'PAGO'} · ${dayName(x.date)}</small><h3>${esc(x.who)}</h3></div><b class="${x.amount > 0 ? 'pos' : ''}">${eur(x.amount, true)}</b></div>
       ${why}
       ${S.ui.sentWhat ? `<p class="fz-ok">✓ ${esc(S.ui.sentWhat)}</p>` : `
-      <div class="fz-fixbox"><textarea id="fz-why" rows="3" placeholder="¿Qué está mal? Ej.: «son 50 €» o «se paga el día 5»"></textarea>
-        <button class="primary" onclick="SebasFinanzasUI.askFix(false)">Enviar corrección</button>
+      <div class="fz-fixbox">
+        <div class="fz-editrow"><label>Importe (€)<input id="fz-e-amt" type="number" inputmode="decimal" step="0.01" value="${x.porConfirmar ? '' : Math.abs(x.amount).toFixed(2)}" placeholder="0,00"></label>
+          ${x.fijo ? '' : `<label>Fecha<input id="fz-e-date" type="date" value="${x.date}"></label>`}</div>
+        <textarea id="fz-why" rows="2" placeholder="Algo más (opcional): «se paga el día 5», «ya está pagado»…"></textarea>
+        <button class="primary" onclick="SebasFinanzasUI.askFix(false)">Guardar</button>
         ${x.manual ? `<button onclick="SebasFinanzasUI.delNext('${esc(x.id)}');SebasFinanzasUI.whatIs(null)">Borrar</button>` : '<button onclick="SebasFinanzasUI.askFix(true)">No lo pago / no lo cobro · quitar</button>'}</div>`}
     </div>`;
   }
@@ -370,11 +376,16 @@
     async askFix(remove) {
       const x = S.ui.upList?.[S.ui.what]; if (!x) return;
       const texto = (document.getElementById('fz-why')?.value || '').trim().slice(0, 500);
-      if (!remove && !texto) { document.getElementById('fz-why')?.focus(); return; }
+      const rawAmt = (document.getElementById('fz-e-amt')?.value || '').replace(',', '.'), newDate = document.getElementById('fz-e-date')?.value || '';
+      const amt = rawAmt === '' ? null : Math.abs(Number(rawAmt));
+      const sign = x.amount ? Math.sign(x.amount) : (x.key.startsWith('conf:') ? 1 : -1);
+      const changed = (amt != null && amt >= 0 && Math.abs(amt * sign - x.amount) > .004) || (newDate && newDate !== x.date);
+      if (!remove && !texto && !changed) { S.ui.what = null; render(); return; }
+      if (!remove && changed) { const ed = get(K.edits, {}); ed[x.key] = {amount: amt != null ? amt * sign : null, date: newDate || null, until: addDays(newDate || x.date, 40)}; put(K.edits, ed); }
       if (remove && x.key) put(K.nopago, [...new Set([...get(K.nopago, []), x.key])]);
-      const ok = await sendAsk({tipo: remove ? 'descartar' : 'corregir', who: x.who, key: x.key || '', amount: x.amount, date: x.date, auto: !!x.auto, texto});
-      if (remove) S.ui.what = null;
-      S.ui.sentWhat = (remove ? 'Quitado de tus próximos pagos. ' : '') + (ok ? 'Le ha llegado a Claude: lo revisará en tu Mac.' : 'Sin conexión: guárdalo y vuelve a intentarlo.');
+      const ok = await sendAsk({tipo: remove ? 'descartar' : 'corregir', who: x.who, key: x.key || '', amount: x.amount, date: x.date, importe: changed && amt != null ? amt * sign : null, fecha: changed ? newDate || null : null, texto});
+      S.ui.what = null;
+      S.ui.sentWhat = (remove ? 'Quitado. ' : changed ? 'Guardado. ' : '') + (ok ? (texto ? 'Tu nota le llega a Claude.' : 'Se guarda también en tu Mac.') : 'Sin conexión: se ha guardado solo en este móvil.');
       render();
     },
     addNext(k) { S.ui.adding = k; render(); document.getElementById('fz-n-who')?.focus(); },

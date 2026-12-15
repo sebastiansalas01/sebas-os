@@ -87,7 +87,7 @@ export async function build({statePath = DEFAULT_STATE, fetcher = fetch} = {}) {
       return {...x, eur: x.currency === 'EUR' ? Number(x.amount) : (F.toEur(Number(x.amount), x.currency, today, r) ?? null)};
     }),
     descartados: (await readJson(resolve(CONFIG, 'descartados.json'), [])).map(String),
-    proximos: (await readJson(resolve(CONFIG, 'proximos.json'), [])).filter(x => x && x.who && Number(x.amount) && /^\d{4}-\d{2}-\d{2}$/.test(x.date)),
+    proximos: (await readJson(resolve(CONFIG, 'proximos.json'), [])).filter(x => x && x.who && (Number(x.amount) || x.porConfirmar) && /^\d{4}-\d{2}-\d{2}$/.test(x.date)),
     rows,
   };
   await writeJson(resolve(DATA, 'ledger.json'), out);

@@ -71,6 +71,19 @@ try {
         await writeFile(bandeja, JSON.stringify([...prev, ...nuevas.map(x => ({...x, estado: 'pendiente'}))], null, 2), {mode: 0o600});
         const desc = new Set(await readJson(descPath, []));
         for (const x of nuevas) if (x.tipo === 'descartar' && x.key) desc.add(x.key);
+        // Importes y fechas corregidos desde el móvil: se aplican a tu lista privada.
+        const fijosPath = resolve(CONFIG, 'fijos.json'), proxPath = resolve(CONFIG, 'proximos.json');
+        const fijos = await readJson(fijosPath, []), prox = await readJson(proxPath, []);
+        for (const x of nuevas) {
+          if (x.tipo !== 'corregir' || (x.importe == null && !x.fecha)) continue;
+          const f = x.key.startsWith('fijo:') && fijos.find(y => 'fijo:' + y.who === x.key);
+          if (f && x.importe != null) Object.assign(f, {amount: Math.abs(x.importe), currency: 'EUR'});
+          const p = x.key.startsWith('conf:') && prox.find(y => 'conf:' + y.who === x.key);
+          if (p) { if (x.importe != null) { p.amount = x.importe; delete p.porConfirmar; } if (x.fecha) p.date = x.fecha; }
+          x.estado = 'aplicada';
+        }
+        await writeFile(fijosPath, JSON.stringify(fijos, null, 2), {mode: 0o600});
+        await writeFile(proxPath, JSON.stringify(prox, null, 2), {mode: 0o600});
         await writeFile(descPath, JSON.stringify([...desc], null, 2), {mode: 0o600});
         await call('/api/finanzas/peticiones?hasta=' + Math.max(...nuevas.map(x => x.at)), {method: 'DELETE'});
         pets = nuevas.length;

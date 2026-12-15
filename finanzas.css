@@ -153,3 +153,8 @@ html body .fz .fz-edit{flex:none;width:34px;height:34px;border-radius:10px;borde
 
 .fz-up .fz-cn small.fz-run{color:#176c7a;font-weight:700}
 html body .fz .fz-chip.fz-chip-out{background:#e6a23b!important;border-color:#e6a23b!important;color:#fff!important}
+
+.fz-editrow{display:grid;grid-template-columns:1fr 1fr;gap:8px}.fz-editrow label{display:grid;gap:4px;font-size:12px;font-weight:700;color:var(--muted)}
+.fz-editrow input{border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit;font-size:16px;color:var(--ink);min-width:0}
+.fz-up .fz-tbd{color:#b7791f;font-size:13px;white-space:nowrap}
+.fz-warn{background:#fff6e5;color:#8a5a12;border-radius:12px;padding:8px 12px;font-size:13px;font-weight:600;margin:8px 0}

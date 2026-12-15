@@ -19,7 +19,7 @@ test('business payees land in KLIMB and personal ones stay personal', () => {
     tx({amount: 3000, out: false, code: 'TRANSFER', party: 'ACME WORKS SL'})], {learned: {'acme works sl': {cat: 'ingresos.trabajo', dir: 'in'}}});
   const cat = m => rows.find(r => r.merchant.startsWith(m)).cat;
   assert.equal(cat('Facebk'), 'klimb.anuncios');
-  assert.equal(cat('Evolink'), 'klimb.ia');
+  assert.equal(cat('Evolink'), 'klimb.suscripciones');
   assert.equal(cat('Silpo'), 'personal.super');
   assert.equal(cat('Bolt'), 'personal.transporte');
   assert.equal(cat('ACME'), 'ingresos.trabajo');
@@ -38,23 +38,23 @@ test('moves between jars and currency conversions do not count as income or spen
   assert.equal(s.income, 0);
 });
 
-test('a Wise fee on a KLIMB payment is a KLIMB commission', () => {
+test('a Wise fee goes to the same category as its payment', () => {
   const pay = card('Facebk *X DUBLIN', 30, {ref: 'CARD-777'});
   const fee = tx({amount: 0.4, info: ['FEE-CARD-777', 'Wise Charges for: CARD-777'], ref: 'FEE-CARD-777'});
   const rows = F.ledger([pay, fee]);
   const f = rows.find(r => r.merchant === 'Comisión Wise');
-  assert.equal(f.cat, 'klimb.comisiones');
+  assert.equal(f.cat, 'klimb.anuncios');
 });
 
 test('recategorizing learns the merchant for past and future movements, one-offs stay one-off', () => {
   const a = card('Lvivavtodor auth LVIV', 1), b = card('Lvivavtodor auth LVIV', 2, {date: '2026-12-11'}), c = card('Mystery Shop KRAKOW', 9);
   let rows = F.ledger([a, b, c]);
   const row = rows.find(r => r.merchant.startsWith('Lvivavtodor'));
-  let st = F.recategorize({}, row, 'personal.ocio', {learn: true});
+  let st = F.recategorize({}, row, 'personal.compras', {learn: true});
   rows = F.ledger([a, b, c], st);
-  assert.ok(rows.filter(r => r.merchant.startsWith('Lvivavtodor')).every(r => r.cat === 'personal.ocio' && r.source === 'aprendida'));
+  assert.ok(rows.filter(r => r.merchant.startsWith('Lvivavtodor')).every(r => r.cat === 'personal.compras' && r.source === 'aprendida'));
   const future = F.ledger([card('Lvivavtodor auth LVIV', 3, {date: '2027-01-02'})], st);
-  assert.equal(future[0].cat, 'personal.ocio');
+  assert.equal(future[0].cat, 'personal.compras');
   const one = rows.find(r => r.merchant.startsWith('Mystery'));
   st = F.recategorize(st, one, 'klimb.producto', {learn: false});
   assert.equal(F.ledger([c, card('Mystery Shop KRAKOW', 4)], st).filter(r => r.cat === 'klimb.producto').length, 1);
@@ -63,8 +63,8 @@ test('recategorizing learns the merchant for past and future movements, one-offs
 
 test('applyLocal shows a correction at once without touching other merchants', () => {
   const rows = F.ledger([card('Shop A WARSAW', 5), card('Shop A WARSAW', 6), card('Shop B WARSAW', 7)]);
-  const out = F.applyLocal(rows, rows.find(r => r.merchant.startsWith('Shop A')), 'personal.ocio', true);
-  assert.equal(out.filter(r => r.cat === 'personal.ocio').length, 2);
+  const out = F.applyLocal(rows, rows.find(r => r.merchant.startsWith('Shop A')), 'personal.compras', true);
+  assert.equal(out.filter(r => r.cat === 'personal.compras').length, 2);
 });
 
 test('foreign currencies are converted to euros with the nearest earlier rate', () => {
@@ -100,7 +100,7 @@ test('the private service needs a key and only the Mac can write the ledger', as
 
 test('corrections from the phone wait for the Mac and are cleared once absorbed', async () => {
   const {call, env} = await worker();
-  assert.equal((await call('/api/finanzas/correcciones', {key: env.APP_KEY, method: 'POST', body: {row: {id: 't1', key: 'shop', amount: -5, eur: -5}, cat: 'personal.ocio'}})).status, 200);
+  assert.equal((await call('/api/finanzas/correcciones', {key: env.APP_KEY, method: 'POST', body: {row: {id: 't1', key: 'shop', amount: -5, eur: -5}, cat: 'personal.compras'}})).status, 200);
   assert.equal((await call('/api/finanzas/correcciones', {key: env.APP_KEY})).status, 403);
   const list = await (await call('/api/finanzas/correcciones', {key: env.MAC_KEY})).json();
   assert.equal(list.length, 1);

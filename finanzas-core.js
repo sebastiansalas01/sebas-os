@@ -6,40 +6,38 @@
   'use strict';
 
   // Grupos: ingresos, personal, klimb, interno. Lo interno (huchas, cambios de divisa) no cuenta en totales.
+  // Pocas categorías, las que de verdad usas. Las antiguas se redirigen con ALIAS (no se pierde nada aprendido).
   const CATEGORIES = [
     {id: 'ingresos.trabajo', group: 'ingresos', name: 'Trabajo', icon: '💼'},
     {id: 'ingresos.klimb', group: 'ingresos', name: 'Ventas KLIMB', icon: '🛍️'},
-    {id: 'ingresos.transferencias', group: 'ingresos', name: 'Transferencias recibidas', icon: '📥'},
-    {id: 'ingresos.reembolsos', group: 'ingresos', name: 'Reembolsos', icon: '↩️'},
     {id: 'ingresos.otros', group: 'ingresos', name: 'Otros ingresos', icon: '➕'},
 
     {id: 'klimb.anuncios', group: 'klimb', name: 'Anuncios', icon: '📣', klimb: 'Anuncios'},
-    {id: 'klimb.producto', group: 'klimb', name: 'Producto y proveedor', icon: '📦', klimb: 'Producto'},
-    {id: 'klimb.ia', group: 'klimb', name: 'Producción con IA', icon: '🎬', klimb: 'Producción con IA'},
-    {id: 'klimb.suscripciones', group: 'klimb', name: 'Herramientas y suscripciones', icon: '🧰', klimb: 'Herramientas y suscripciones'},
+    {id: 'klimb.suscripciones', group: 'klimb', name: 'Herramientas e IA', icon: '🧰', klimb: 'Herramientas y suscripciones'},
+    {id: 'klimb.producto', group: 'klimb', name: 'Producto', icon: '📦', klimb: 'Producto'},
     {id: 'klimb.mentoria', group: 'klimb', name: 'Mentoría', icon: '🎓', klimb: 'Mentoría de Hugo'},
-    {id: 'klimb.comisiones', group: 'klimb', name: 'Comisiones', icon: '🧾', klimb: 'Comisiones'},
     {id: 'klimb.otros', group: 'klimb', name: 'Otros KLIMB', icon: '🧩', klimb: 'Otros'},
 
     {id: 'personal.super', group: 'personal', name: 'Supermercado', icon: '🛒'},
-    {id: 'personal.restaurantes', group: 'personal', name: 'Restaurantes y cafés', icon: '🍽️'},
-    {id: 'personal.transporte', group: 'personal', name: 'Transporte', icon: '🚕'},
-    {id: 'personal.viajes', group: 'personal', name: 'Viajes', icon: '✈️'},
-    {id: 'personal.compras', group: 'personal', name: 'Compras y ropa', icon: '🛍️'},
-    {id: 'personal.deporte', group: 'personal', name: 'Deporte y salud', icon: '🏋️'},
+    {id: 'personal.restaurantes', group: 'personal', name: 'Comer fuera', icon: '🍽️'},
+    {id: 'personal.transporte', group: 'personal', name: 'Transporte y viajes', icon: '🚕'},
+    {id: 'personal.compras', group: 'personal', name: 'Compras', icon: '🛍️'},
+    {id: 'personal.hogar', group: 'personal', name: 'Casa y facturas', icon: '🏠'},
     {id: 'personal.suscripciones', group: 'personal', name: 'Suscripciones', icon: '🔁'},
     {id: 'personal.formacion', group: 'personal', name: 'Formación', icon: '📚'},
-    {id: 'personal.hogar', group: 'personal', name: 'Hogar', icon: '🏠'},
-    {id: 'personal.ocio', group: 'personal', name: 'Ocio', icon: '🎟️'},
     {id: 'personal.personas', group: 'personal', name: 'Pagos a personas', icon: '🤝'},
-    {id: 'personal.efectivo', group: 'personal', name: 'Efectivo', icon: '💵'},
-    {id: 'personal.banco', group: 'personal', name: 'Comisiones del banco', icon: '🏦'},
     {id: 'personal.otros', group: 'personal', name: 'Otros gastos', icon: '❔'},
 
-    {id: 'interno.huchas', group: 'interno', name: 'Entre huchas', icon: '🔄'},
-    {id: 'interno.cambio', group: 'interno', name: 'Cambio de divisa', icon: '💱'},
-    {id: 'interno.inversion', group: 'interno', name: 'Inversión', icon: '📈'},
+    {id: 'interno.huchas', group: 'interno', name: 'Movimientos internos', icon: '🔄'},
   ];
+  const ALIAS = {
+    'ingresos.transferencias': 'ingresos.otros', 'ingresos.reembolsos': 'ingresos.otros',
+    'klimb.ia': 'klimb.suscripciones', 'klimb.comisiones': 'klimb.otros',
+    'personal.viajes': 'personal.transporte', 'personal.banco': 'personal.hogar', 'personal.deporte': 'personal.otros',
+    'personal.ocio': 'personal.otros', 'personal.efectivo': 'personal.otros',
+    'interno.cambio': 'interno.huchas', 'interno.inversion': 'interno.huchas',
+  };
+  const canon = c => ALIAS[c] || c;
   const BY_ID = Object.fromEntries(CATEGORIES.map(c => [c.id, c]));
   const GROUPS = {
     ingresos: {name: 'Ingresos', color: '#249887'},
@@ -73,18 +71,17 @@
     ['stripe|paypal \\*fee', 'klimb.comisiones', 'out'],
 
     // Personal
-    ['silpo|blyzenko|blizenko|zabka|carrefour|auchan|novus|atb|biedronka|lidl|mercadona|dia |aldi|spar|fora |kramnytsya', 'personal.super', 'out'],
-    ['resto|restaur|kafe|cafe|coffee|kav|pizza|burger|sushi|bar |pub |tomatina|sisters|maison|komfi|mc ?donald|kfc|kruasan|pekarn|bulochk|bakery|panader|shokol|black honey|bistro|trattoria|amici|glovo|uber \\*eats|bolt food|wolt', 'personal.restaurantes', 'out'],
+    ['eroski|gronomarket|simi.?market|magazin lvov|silpo|blyzenko|blizenko|zabka|carrefour|auchan|novus|atb|biedronka|lidl|mercadona|dia |aldi|spar|fora |kramnytsya', 'personal.super', 'out'],
+    ['espresso|kebab|bk\\d|burger king|churasko|jager|monkey|resto|restaur|kafe|cafe|coffee|kav|pizza|burger|sushi|bar |pub |tomatina|sisters|maison|komfi|mc ?donald|kfc|kruasan|pekarn|bulochk|bakery|panader|shokol|black honey|bistro|trattoria|amici|glovo|uber \\*eats|bolt food|wolt', 'personal.restaurantes', 'out'],
     ['bolt|uber|cabify|taxi|uklon|metro|transport|parking|shell|okko|wog|infobus|flixbus|renfe|ryanair bus|lvivavtodor|mpl services|cooltra|unicard|omio|lime|bird', 'personal.transporte', 'out'],
     ['kiwi\\.com|ryanair|wizz|vueling|iberia|booking|airbnb|hotel|hostel|lot |easyjet|blablacar', 'personal.viajes', 'out'],
-    ['zara|h&m|bershka|pull&bear|mango|uniqlo|reserved|massimo|amazon|aliexpress|klarna|printhouse|store ', 'personal.compras', 'out'],
+    ['intimissimi|lpp|knigarn|fotohata|zara|h&m|bershka|pull&bear|mango|uniqlo|reserved|massimo|amazon(?! ?prime)|aliexpress|klarna|printhouse|store ', 'personal.compras', 'out'],
     ['spartak|gym|fitness|sport|decathlon|pharm|apteka|apotek|farmacia|clinic|dent', 'personal.deporte', 'out'],
-    ['apple\\.com|itunes|spotify|netflix|youtube|google one|icloud|disney|hbo|prime ?video|primevideo', 'personal.suscripciones', 'out'],
-    ['preply|udemy|coursera|domestika|skillshare', 'personal.formacion', 'out'],
-    ['ikea|leroy|epicentr|jysk|rent|alquiler|utilities', 'personal.hogar', 'out'],
+    ['amazon prime|apple\\.com|itunes|spotify|netflix|youtube|google one|google \\*google|icloud|disney|hbo|prime ?video|primevideo', 'personal.suscripciones', 'out'],
+    ['preply|udemy|coursera|domestika|skillshare|llados|skool', 'personal.formacion', 'out'],
+    ['lifecell|kyivstar|vodafone|internet|ikea|leroy|epicentr|jysk|rent|alquiler|utilities', 'personal.hogar', 'out'],
     ['cinema|kino|theatre|teatr|museum|museo|concert|ticket|tulotero|fest', 'personal.ocio', 'out'],
     ['atm|cash withdrawal|cajero', 'personal.efectivo', 'out'],
-    ['preply', 'ingresos.reembolsos', 'in'],
   ].map(([re, cat, dir]) => ({re: new RegExp(re, 'i'), cat, dir: dir || null}));
 
   const lower = s => String(s || '').toLowerCase();
@@ -124,13 +121,17 @@
   // Decide la categoría. Orden: corrección de ese movimiento, regla aprendida del comercio, reglas fijas, por defecto.
   function categorize(tx, {learned = {}, overrides = {}} = {}) {
     const d = describe(tx), key = merchantKey(d.merchant), id = txId(tx), dir = d.out ? 'out' : 'in';
-    const pick = (cat, source) => ({cat: BY_ID[cat] ? cat : (d.out ? 'personal.otros' : 'ingresos.otros'), source, key, merchant: d.merchant});
+    const pick = (cat, source) => (cat = canon(cat), {cat: BY_ID[cat] ? cat : (d.out ? 'personal.otros' : 'ingresos.otros'), source, key, merchant: d.merchant});
     if (overrides[id]) return pick(overrides[id], 'manual');
     const l = learned[key];
     if (l && (!l.dir || l.dir === dir)) return pick(l.cat || l, 'aprendida');
     const hay = d.text + ' | ' + d.merchant;
     for (const r of RULES) if ((!r.dir || r.dir === dir) && r.re.test(hay)) return pick(r.cat, 'regla');
-    if (d.code === 'CARD' && !d.out) return pick('ingresos.reembolsos', 'regla');
+    // Una devolución con tarjeta va a la categoría del gasto que devuelve (resta gasto, no es un ingreso).
+    if (d.code === 'CARD' && !d.out) {
+      const same = RULES.find(r => r.dir === 'out' && r.re.test(hay));
+      return pick(same ? same.cat : 'ingresos.otros', 'devolución');
+    }
     if (d.code === 'TRANSFER') return pick(d.out ? 'personal.personas' : 'ingresos.transferencias', 'tipo');
     return pick(d.out ? 'personal.otros' : 'ingresos.otros', 'sin regla');
   }
@@ -170,11 +171,11 @@
         account: accounts[tx._account]?.currency || tx._account || '', parent: c.parent || null, ref,
       });
     }
-    // Una comisión de Wise sobre un pago de KLIMB es comisión de KLIMB.
+    // La comisión de Wise de un pago va a la misma categoría que el pago (como en Fintonic).
     const byId = Object.fromEntries(rows.map(r => [r.ref, r]));
     for (const r of rows) {
       const p = r.parent && byId[r.parent];
-      if (p && p.group === 'klimb' && r.source !== 'manual') { r.cat = 'klimb.comisiones'; r.group = 'klimb'; }
+      if (p && r.source !== 'manual') { r.cat = p.cat; r.group = p.group; }
     }
     return rows.sort((a, b) => b.date.localeCompare(a.date) || Math.abs(b.amount) - Math.abs(a.amount));
   }
@@ -189,7 +190,7 @@
     const byCat = {}, byGroup = {}, byMerchant = {};
     for (const r of list) {
       if (r.eur == null) { unknown++; continue; }
-      if (r.eur >= 0) income += r.eur; else spend += -r.eur;
+      if (r.eur < 0) spend += -r.eur; else if (r.group === 'ingresos') income += r.eur; else spend -= r.eur; // devolución
       const c = byCat[r.cat] ||= {cat: r.cat, total: 0, n: 0};
       c.total += r.eur; c.n++;
       byGroup[r.group] = (byGroup[r.group] || 0) + r.eur;

@@ -77,7 +77,9 @@ export default {
       const list = JSON.parse(await env.DATOS.get('peticiones') || '[]');
       if (list.length > 200) return json(req, 429, {error: 'demasiadas peticiones pendientes'});
       list.push({tipo: p.tipo, who: String(p.who || '').slice(0, 120), key: String(p.key || '').slice(0, 120), amount: Number(p.amount) || 0,
-        date: String(p.date || '').slice(0, 10), auto: !!p.auto, texto: String(p.texto || '').slice(0, 500), at: Date.now()});
+        date: String(p.date || '').slice(0, 10), auto: !!p.auto, texto: String(p.texto || '').slice(0, 500), at: Date.now(),
+        importe: Number.isFinite(Number(p.importe)) && p.importe !== null ? Math.max(-1e6, Math.min(1e6, Number(p.importe))) : null,
+        fecha: /^\d{4}-\d{2}-\d{2}$/.test(String(p.fecha || '')) ? p.fecha : null});
       await env.DATOS.put('peticiones', JSON.stringify(list));
       return json(req, 200, {ok: true});
     }
