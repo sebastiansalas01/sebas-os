@@ -1,6 +1,6 @@
 // SEBAS OS · Finanzas privado (Cloudflare Worker + KV).
 // Dos claves: MAC_KEY (el Mac sube el libro y recoge correcciones) y APP_KEY (el móvil lee y corrige).
-// No guarda nada más que el libro ya categorizado y las correcciones pendientes.
+// Guarda el libro ya categorizado, las correcciones pendientes, las horas de KLIMB y la copia de la app del móvil.
 const ORIGINS = ['https://sebastiansalas01.github.io', 'http://localhost:8080', 'http://127.0.0.1:8080'];
 
 function cors(req) {
@@ -30,9 +30,27 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, {status: 204, headers: cors(req)});
-    if (!url.pathname.startsWith('/api/finanzas') && url.pathname !== '/api/actividad') return json(req, 404, {error: 'no encontrado'});
+    if (!url.pathname.startsWith('/api/finanzas') && url.pathname !== '/api/actividad' && url.pathname !== '/api/respaldo') return json(req, 404, {error: 'no encontrado'});
     const role = await who(req, env);
     if (!role) return json(req, 401, {error: 'clave no válida'});
+
+    // Copia de lo que la app guarda en el teléfono (hábitos, comida, agua, peso, ajustes).
+    // Se guarda la última y una por día (30 días), para no perder nada si se borra la app.
+    if (url.pathname === '/api/respaldo' && req.method === 'GET') {
+      const dia = url.searchParams.get('dia');
+      const key = dia && /^\d{4}-\d{2}-\d{2}$/.test(dia) ? 'respaldo:' + dia : 'respaldo';
+      return new Response(await env.DATOS.get(key) || 'null', {headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors(req)}});
+    }
+    if (url.pathname === '/api/respaldo' && req.method === 'PUT') {
+      if (role !== 'app') return json(req, 403, {error: 'solo el móvil'});
+      const body = await req.text();
+      if (body.length > 1_500_000) return json(req, 413, {error: 'demasiado grande'});
+      const b = JSON.parse(body);
+      if (!b || typeof b.data !== 'object' || !b.data) return json(req, 400, {error: 'formato'});
+      await env.DATOS.put('respaldo', body);
+      await env.DATOS.put('respaldo:' + new Date().toISOString().slice(0, 10), body, {expirationTtl: 30 * 86400});
+      return json(req, 200, {ok: true});
+    }
 
     // Horas activas de KLIMB (las calcula el Mac a partir de tus sesiones de Claude).
     if (url.pathname === '/api/actividad' && req.method === 'GET') {

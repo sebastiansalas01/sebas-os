@@ -9,7 +9,7 @@ import {spawnSync} from 'node:child_process';
 import {resolve, dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {F, CONFIG, build, absorb, readJson} from './build.mjs';
-import {writeFile} from 'node:fs/promises';
+import {writeFile, mkdir} from 'node:fs/promises';
 import {exportKlimb} from './klimb.mjs';
 import {actividad} from './actividad.mjs';
 
@@ -107,7 +107,18 @@ try {
     let horas = '';
     try { const a = await actividad(); await call('/api/actividad', {method: 'PUT', body: JSON.stringify(a)}); horas = ` · KLIMB hoy: ${((a.dias[0]?.minutos || 0) / 60).toFixed(1)} h`; }
     catch (e) { horas = ' · horas KLIMB: ' + e.message; }
-    console.log(`Correcciones aprendidas: ${learned} · peticiones nuevas: ${pets} · movimientos: ${up.rows} · KLIMB: ${k.written} movimientos de Wise (${k.file ? 'actualizado' : 'sin archivo'})${horas}`);
+    // 7. Copia de la app del móvil también en el Mac (una por día, privada).
+    let copia = '';
+    try {
+      const b = await call('/api/respaldo');
+      if (b?.data) {
+        const dir = resolve(process.env.HOME, '.local/share/sebas-os/finanzas/respaldo-movil');
+        await mkdir(dir, {recursive: true, mode: 0o700});
+        await writeFile(resolve(dir, String(b.at || new Date().toISOString()).slice(0, 10) + '.json'), JSON.stringify(b), {mode: 0o600});
+        copia = ' · copia del móvil: ' + String(b.at || '').slice(0, 16);
+      }
+    } catch (e) { copia = ' · copia del móvil: ' + e.message; }
+    console.log(`Correcciones aprendidas: ${learned} · peticiones nuevas: ${pets} · movimientos: ${up.rows} · KLIMB: ${k.written} movimientos de Wise (${k.file ? 'actualizado' : 'sin archivo'})${horas}${copia}`);
     printSummary(o.rows, F.months(o.rows)[0]);
   } else {
     console.log('Uso: sync | build | resumen [AAAA-MM] | vincular');

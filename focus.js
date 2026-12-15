@@ -468,13 +468,46 @@
     </section></div>`;
   }
 
-  // ── Copia de seguridad (todo lo que la app guarda en el teléfono) ─────
-  const BK = 'SEBASOS1:';
-  const fresh = () => { try { return !localStorage.getItem('sebasNoRestoreV1') && !localStorage.getItem(KEY) && !localStorage.getItem('sebasFinanzasKeyV1'); } catch { return false; } };
-  const bkSay = t => { const m = document.getElementById('fo-bk-msg'); if (m) { m.innerHTML = t; m.hidden = false; } };
-  const pack = () => { const o = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); o[k] = localStorage.getItem(k); } return BK + btoa(unescape(encodeURIComponent(JSON.stringify(o)))); };
-  const unpack = t => { const i = String(t || '').indexOf(BK); if (i < 0) return null; try { return JSON.parse(decodeURIComponent(escape(atob(t.slice(i + BK.length).trim().split(/\s/)[0])))); } catch { return null; } };
-  const pasteBox = (label, act) => bkSay(`${label}<textarea id="fo-bk-txt" rows="3" autocomplete="off" data-lpignore="true" data-1p-ignore></textarea><button class="fo-btn primary" onclick="${act}">Hecho</button>`);
+  // ── Copia automática en tu servidor ───────────────────────────────────
+  // Lo que la app guarda en el teléfono (hábitos, comida, agua, peso, ajustes) se sube solo a tu
+  // servidor privado. Si un día se borra la app, al volver a activar Finanzas se recupera todo.
+  const SKIP = new Set(['sebasFinanzasKeyV1', 'sebasFinanzasUrlV1', 'sebasFinanzasCacheV1', 'sebasActividadV1', 'sebasRecapCache', 'sebasCloudBkV1']);
+  const cloud = () => {
+    try {
+      const key = JSON.parse(localStorage.getItem('sebasFinanzasKeyV1') || 'null');
+      const url = JSON.parse(localStorage.getItem('sebasFinanzasUrlV1') || 'null') || 'https://sebas-os-finanzas.inessevilla.workers.dev';
+      return key ? {key, url} : null;
+    } catch { return null; }
+  };
+  const hasData = () => !!localStorage.getItem(KEY);
+  const snapshot = () => { const o = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (!SKIP.has(k)) o[k] = localStorage.getItem(k); } return o; };
+  let checked = false, lastSent = '';
+  async function cloudCheck() {
+    const c = cloud(); if (!c || checked) return;
+    try {
+      const r = await fetch(c.url + '/api/respaldo', {headers: {Authorization: 'Bearer ' + c.key}, cache: 'no-store'});
+      if (!r.ok) return;
+      const b = await r.json(); checked = true;
+      if (b && b.data && !hasData()) {
+        for (const [k, v] of Object.entries(b.data)) if (typeof v === 'string' && !SKIP.has(k)) localStorage.setItem(k, v);
+        location.reload();
+      }
+    } catch { /* sin red: se reintenta */ }
+  }
+  async function cloudBackup() {
+    const c = cloud(); if (!c) return;
+    if (!checked) return cloudCheck();
+    if (!hasData()) return;
+    const data = snapshot(), s = JSON.stringify(data);
+    if (s === lastSent) return;
+    try {
+      const r = await fetch(c.url + '/api/respaldo', {method: 'PUT', headers: {Authorization: 'Bearer ' + c.key, 'Content-Type': 'application/json'}, body: JSON.stringify({at: new Date().toISOString(), data}), keepalive: s.length < 60000});
+      if (r.ok) { lastSent = s; localStorage.setItem('sebasCloudBkV1', new Date().toISOString()); }
+    } catch { /* sin red: se reintenta */ }
+  }
+  setTimeout(cloudCheck, 1500);
+  setInterval(cloudBackup, 2 * 60e3);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') cloudBackup(); else cloudCheck(); });
 
   const SCREENS = {hoy: [hoy, 'Hoy'], habitos: [habitos, 'Progreso'], comidas: [comidas, 'Comida'], mas: [mas, 'Más']};
 
@@ -530,25 +563,7 @@
         r.start();
       } catch { keyboard(); }
     },
-    async backup() {
-      const t = pack();
-      try { await navigator.clipboard.writeText(t); return bkSay('✓ Copiado. Pégalo en <b>Notas</b> para tenerlo a salvo y sigue con el paso 2.'); }
-      catch { pasteBox('Copia este texto entero (mantén pulsado → Seleccionar todo → Copiar) y pégalo en Notas:', 'void 0'); const b = document.getElementById('fo-bk-txt'); if (b) { b.value = t; b.select(); } }
-    },
-    async restore() {
-      let t = '';
-      try { t = await navigator.clipboard.readText(); } catch { /* sin permiso: se pega a mano */ }
-      if (!unpack(t)) return pasteBox('Pega aquí la copia (empieza por <b>SEBASOS1:</b>):', 'SebasFocus.restoreText()');
-      SebasFocus.restoreText(t);
-    },
-    restoreText(t = document.getElementById('fo-bk-txt')?.value) {
-      const o = unpack(t);
-      if (!o) return bkSay('Eso no parece la copia. Debe empezar por <b>SEBASOS1:</b>');
-      for (const [k, v] of Object.entries(o)) if (typeof v === 'string') localStorage.setItem(k, v);
-      bkSay('✓ Datos recuperados. Abriendo…'); setTimeout(() => location.reload(), 600);
-    },
-    noRestore() { localStorage.setItem('sebasNoRestoreV1', '1'); view(activeTab, true); },
-    _pack: pack, _unpack: unpack,
+    backupNow: cloudBackup, _snapshot: snapshot,
     _shopParse: shopParse, _shopItems: shopItems,
     eat(type) {
       haptic();
