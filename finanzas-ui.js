@@ -266,7 +266,7 @@
     if (S.ui.kind === 'rev') list = list.filter(r => r.source === 'sin regla' || r.cat.endsWith('.otros'));
     if (S.ui.cat) list = list.filter(r => r.cat === S.ui.cat);
     if (S.ui.q) { const q = S.ui.q.toLowerCase(); list = list.filter(r => r.merchant.toLowerCase().includes(q) || (F.BY_ID[r.cat]?.name || '').toLowerCase().includes(q)); }
-    const shown = list.slice(0, S.ui.more || 120);
+    const shown = list.slice(0, S.ui.more || 30);
     const byDay = {};
     for (const r of shown) (byDay[r.date] ||= []).push(r);
     const chip = (k, n) => `<button class="fz-chip ${S.ui.kind === k ? 'on' : ''}" onclick="SebasFinanzasUI.kind('${k}')">${n}</button>`;
@@ -277,7 +277,7 @@
         ${ico(r.cat)}
         <span class="fz-mn"><b>${esc(r.merchant)}</b><button class="fz-catchip" onclick="event.stopPropagation();SebasFinanzasUI.open('${esc(r.id)}')">${esc(F.BY_ID[r.cat].name)}${r.group === 'klimb' ? ' · KLIMB' : ''} ▾</button>${r.pending ? '<small>pendiente</small>' : ''}</span>
         <span class="fz-amt ${r.amount >= 0 ? 'pos' : ''}">${eur(r.eur ?? r.amount, true)}${r.currency !== 'EUR' ? `<small>${r.amount.toLocaleString('es-ES')} ${r.currency}</small>` : ''}${r.fee ? `<small>comisión ${eur(r.fee)}</small>` : ''}</span></div>`).join('')).join('') || '<p class="muted">Nada que mostrar.</p>'}
-      ${list.length > shown.length ? `<button class="fz-more" onclick="SebasFinanzasUI.more()">Ver ${Math.min(120, list.length - shown.length)} más</button>` : ''}
+      ${list.length > shown.length ? `<button class="fz-more" onclick="SebasFinanzasUI.more()">Ver ${Math.min(30, list.length - shown.length)} más</button>` : ''}
     </section>`;
   }
 
@@ -403,7 +403,7 @@
     scope(s) { S.ui.scope = s; S.ui.cat = ''; S.ui.more = 0; saveUi(); render(); },
     tab(t) { S.ui.tab = t; S.ui.editing = ''; saveUi(); render(); },
     kind(k) { S.ui.kind = k; S.ui.more = 0; render(); },
-    more() { S.ui.more = (S.ui.more || 120) + 120; render(); },
+    more() { S.ui.more = (S.ui.more || 30) + 30; render(); },
     cat(c) { S.ui.cat = S.ui.cat === c ? '' : c; render(); },
     filter(c) { S.ui.cat = c; S.ui.tab = 'mov'; S.ui.kind = ''; S.ui.more = 0; render(); globalThis.scrollTo?.({top: 0, behavior: 'smooth'}); },
     searchFor(q) { S.ui.q = q; S.ui.tab = 'mov'; S.ui.cat = ''; S.ui.kind = ''; S.ui.open = null; S.ui.more = 0; render(); },

@@ -25,6 +25,7 @@
     {id: 'personal.hogar', group: 'personal', name: 'Casa y facturas', icon: '🏠'},
     {id: 'personal.suscripciones', group: 'personal', name: 'Suscripciones', icon: '🔁'},
     {id: 'personal.formacion', group: 'personal', name: 'Formación', icon: '📚'},
+    {id: 'personal.gimnasio', group: 'personal', name: 'Gimnasio', icon: '💪'},
     {id: 'personal.personas', group: 'personal', name: 'Pagos a personas', icon: '🤝'},
     {id: 'personal.otros', group: 'personal', name: 'Otros gastos', icon: '❔'},
 
@@ -76,7 +77,8 @@
     ['bolt|uber|cabify|taxi|uklon|metro|transport|parking|shell|okko|wog|infobus|flixbus|renfe|ryanair bus|lvivavtodor|mpl services|cooltra|unicard|omio|lime|bird', 'personal.transporte', 'out'],
     ['kiwi\\.com|ryanair|wizz|vueling|iberia|booking|airbnb|hotel|hostel|lot |easyjet|blablacar', 'personal.viajes', 'out'],
     ['intimissimi|lpp|knigarn|fotohata|zara|h&m|bershka|pull&bear|mango|uniqlo|reserved|massimo|amazon(?! ?prime)|aliexpress|klarna|printhouse|store ', 'personal.compras', 'out'],
-    ['spartak|gym|fitness|sport|decathlon|pharm|apteka|apotek|farmacia|clinic|dent', 'personal.deporte', 'out'],
+    ['adrenalin|spartak|\\bgym|fitness|crossfit|sportlife|sport ?club', 'personal.gimnasio', 'out'],
+    ['decathlon|pharm|apteka|apotek|farmacia|clinic|dent', 'personal.deporte', 'out'],
     ['amazon prime|apple\\.com|itunes|spotify|netflix|youtube|google one|google \\*google|icloud|disney|hbo|prime ?video|primevideo', 'personal.suscripciones', 'out'],
     ['preply|udemy|coursera|domestika|skillshare|llados|skool', 'personal.formacion', 'out'],
     ['lifecell|kyivstar|vodafone|internet|ikea|leroy|epicentr|jysk|rent|alquiler|utilities', 'personal.hogar', 'out'],
