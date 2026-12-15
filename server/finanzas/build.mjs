@@ -65,12 +65,45 @@ export async function rates(transactions, {fetcher = fetch, today = new Date().t
   return cache;
 }
 
+// Lo que sabe la app de KLIMB: sus pagos fijos y lo que Shopify tiene pendiente de pagarte.
+// Ruta configurable en ~/.config/sebas-os/finanzas/klimb.json → {"resumen": "/ruta/app-resumen.json"}.
+async function klimbInfo(rows) {
+  const cfg = await readJson(resolve(CONFIG, 'klimb.json'), {});
+  const file = cfg.resumen || resolve(homedir(), 'KLIMB-Ecom/marca/ines-sevilla/servicio/app-resumen.json');
+  const e = (await readJson(file, {}))?.empresa;
+  if (!e) return {fijos: [], cobro: null};
+  const keyFor = name => {
+    const w = String(name).toLowerCase().split(/\s+/).find(x => x.length > 3 && !['mentoría', 'mentoria'].includes(x));
+    return w ? rows.find(r => r.eur < 0 && (r.key.includes(w) || r.merchant.toLowerCase().includes(w)))?.key || "" : "";
+  };
+  const fijos = (e.fijos?.items || []).map(x => {
+    const dia = Number(String(x.cobro || '').split('-')[0]);
+    const mentor = /mentor/i.test(x.que);
+    return {who: x.que, amount: Number(x.eur), currency: 'EUR', eur: Number(x.eur), dia, cat: mentor ? 'klimb.mentoria' : 'klimb.suscripciones', key: keyFor(x.que), fuente: 'KLIMB'};
+  }).filter(x => x.amount > 0 && x.dia >= 1 && x.dia <= 31);
+  const c = e.cobros || {};
+  let cobro = null;
+  if (Number(c.pendiente) > 0) {
+    // Fecha: Shopify paga por tandas; usamos el ritmo de los pagos anteriores (o una semana si solo hay uno).
+    const pagos = (c.pagos || []).map(x => x.fecha).filter(Boolean).sort();
+    const gaps = pagos.slice(1).map((d, i) => (Date.parse(d) - Date.parse(pagos[i])) / 864e5);
+    const step = gaps.length ? Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length) : 7;
+    const today = new Date().toISOString().slice(0, 10), tomorrow = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+    let date = pagos.length ? new Date(Date.parse(pagos.at(-1)) + step * 864e5).toISOString().slice(0, 10) : tomorrow;
+    if (date <= today) date = tomorrow;
+    cobro = {who: 'Shopify · ventas de KLIMB', amount: Number(c.pendiente), date, fuente: 'la app de KLIMB',
+      note: (c.pendiente_nota || '') + (c.actualizado ? ` Actualizado por KLIMB el ${String(c.actualizado).slice(0, 16).replace('T', ' ')}.` : ''), fechaAprox: true};
+  }
+  return {fijos, cobro};
+}
+
 export async function build({statePath = DEFAULT_STATE, fetcher = fetch} = {}) {
   const state = await readJson(statePath, {transactions: {}, accounts: {}});
   const learned = await readJson(resolve(CONFIG, 'learned.json'), {});
   const overrides = await readJson(resolve(CONFIG, 'overrides.json'), {});
   const r = await rates(state.transactions, {fetcher});
   const rows = F.ledger(state.transactions, {learned, overrides, rates: r, accounts: state.accounts});
+  const kl = await klimbInfo(rows);
   const out = {
     version: 1, generated: new Date().toISOString(), lastSync: state.lastSync || null,
     accounts: Object.entries(state.accounts || {}).map(([uid, a]) => {
@@ -82,13 +115,15 @@ export async function build({statePath = DEFAULT_STATE, fetcher = fetch} = {}) {
     learnedCount: Object.keys(learned).length,
     // Cobros/pagos confirmados que guardas en privado (~/.config/sebas-os/finanzas/proximos.json).
     // Tus pagos fijos de verdad (lista privada en ~/.config/sebas-os/finanzas/fijos.json), ya en euros.
-    fijos: (await readJson(resolve(CONFIG, 'fijos.json'), [])).filter(x => x && x.who && Number(x.amount) > 0 && x.dia >= 1 && x.dia <= 31).map(x => {
+    fijos: [...kl.fijos, ...(await readJson(resolve(CONFIG, 'fijos.json'), []))
+      .filter(x => !kl.fijos.some(k => k.who.toLowerCase() === String(x.who).toLowerCase()))].filter(x => x && x.who && Number(x.amount) > 0 && x.dia >= 1 && x.dia <= 31).map(x => {
       const today = new Date().toISOString().slice(0, 10);
       return {...x, eur: x.currency === 'EUR' ? Number(x.amount) : (F.toEur(Number(x.amount), x.currency, today, r) ?? null)};
     }),
     habitual: await readJson(resolve(CONFIG, 'habitual.json'), {}),
     descartados: (await readJson(resolve(CONFIG, 'descartados.json'), [])).map(String),
-    proximos: (await readJson(resolve(CONFIG, 'proximos.json'), [])).filter(x => x && x.who && (Number(x.amount) || x.porConfirmar) && /^\d{4}-\d{2}-\d{2}$/.test(x.date)),
+    proximos: [...(kl.cobro ? [kl.cobro] : []), ...(await readJson(resolve(CONFIG, 'proximos.json'), []))
+      .filter(x => !(kl.cobro && /^shopify/i.test(x.who)))].filter(x => x && x.who && (Number(x.amount) || x.porConfirmar) && /^\d{4}-\d{2}-\d{2}$/.test(x.date)),
     rows,
   };
   await writeJson(resolve(DATA, 'ledger.json'), out);
