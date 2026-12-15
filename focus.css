@@ -198,3 +198,7 @@ html body .fo-mini.on{background:color-mix(in srgb,var(--c) 16%,#fff)!important;
 .fo-aisle{margin-top:10px}
 .fo-aisle>small{display:flex;justify-content:space-between;font-size:12px;font-weight:800;color:var(--ink);margin-bottom:4px}
 .fo-aisle>small em{font-style:normal;font-weight:600;color:var(--muted)}
+
+.fo-iconcard p{margin:6px 0 10px}.fo-steps{margin:0 0 12px;padding-left:20px;display:grid;gap:8px;font-size:14px}.fo-steps .fo-btn{width:auto}
+.fo-restore{border-left:4px solid var(--teal,#2a9d8f)}.fo-restore p{margin:6px 0 10px}
+#fo-bk-msg textarea{display:block;width:100%;margin:8px 0;font-size:16px;border:1px solid #dde3e8;border-radius:12px;padding:10px;box-sizing:border-box}
