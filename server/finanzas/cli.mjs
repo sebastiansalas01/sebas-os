@@ -3,6 +3,7 @@
 //   node server/finanzas/cli.mjs sync        correcciones del móvil → Wise → categorías → nube → KLIMB
 //   node server/finanzas/cli.mjs build       solo recalcula el libro local
 //   node server/finanzas/cli.mjs auto        lo que corre launchd cada 30 min (Wise como mucho cada 5 h)
+//   node server/finanzas/cli.mjs pedidos     móviles que piden acceso · aprobar [id] lo aprueba
 //   node server/finanzas/cli.mjs codigo      código de 6 cifras para activar el móvil (10 min)
 //   node server/finanzas/cli.mjs vincular    copia la clave del móvil al portapapeles (para pegarla en Sebas OS)
 //   node server/finanzas/cli.mjs resumen [AAAA-MM]
@@ -48,6 +49,18 @@ try {
     spawnSync('pbcopy', {input: c.appKey});
     console.log('Clave del móvil copiada al portapapeles. Pégala en Sebas OS → Finanzas → Vincular.');
     console.log('Dirección del servicio: ' + c.url);
+  } else if (cmd === 'pedidos' || cmd === 'aprobar') {
+    // pedidos: móviles que piden acceso (últimos 15 min). aprobar [id]: aprueba ese o el más reciente.
+    const {call} = await cloud();
+    const list = await call('/api/emparejar/pedidos');
+    for (const p of list) console.log(`${p.id} · hace ${Math.round((Date.now() - p.at) / 1000)} s · ${p.ua}`);
+    if (!list.length) console.log('Ningún móvil pidiendo acceso.');
+    if (cmd === 'aprobar') {
+      const id = arg || list[0]?.id;
+      if (!id) process.exit(1);
+      await call('/api/emparejar/aprobar', {method: 'POST', body: JSON.stringify({id})});
+      console.log('Aprobado: ' + id);
+    }
   } else if (cmd === 'codigo') {
     const {call} = await cloud();
     const r = await call('/api/emparejar', {method: 'POST', body: '{}'});
@@ -126,7 +139,7 @@ try {
     console.log(`Correcciones aprendidas: ${learned} · peticiones nuevas: ${pets} · movimientos: ${up.rows} · KLIMB: ${k.written} movimientos de Wise (${k.file ? 'actualizado' : 'sin archivo'})${horas}${copia}`);
     printSummary(o.rows, F.months(o.rows)[0]);
   } else {
-    console.log('Uso: sync | build | resumen [AAAA-MM] | codigo | vincular');
+    console.log('Uso: sync | build | resumen [AAAA-MM] | pedidos | aprobar [id] | codigo | vincular');
   }
 } catch (e) {
   console.error('Error: ' + e.message);

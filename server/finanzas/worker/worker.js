@@ -45,8 +45,36 @@ export default {
       await env.DATOS.delete('emparejar');
       return json(req, 200, {key: env.APP_KEY});
     }
-    if (!url.pathname.startsWith('/api/finanzas') && !['/api/actividad', '/api/respaldo', '/api/emparejar'].includes(url.pathname)) return json(req, 404, {error: 'no encontrado'});
+    // Activación sin escribir nada: el móvil sin clave pide acceso con un id al azar y
+    // pregunta cada pocos segundos; cuando el Mac lo aprueba, recibe la clave una sola vez.
+    if (url.pathname === '/api/emparejar/pedir' && req.method === 'POST') {
+      const id = String((await req.json().catch(() => ({}))).id || '');
+      if (!/^[a-z0-9]{16,40}$/.test(id)) return json(req, 400, {error: 'id'});
+      await env.DATOS.put('pedido:' + id, JSON.stringify({id, at: Date.now(), ua: (req.headers.get('User-Agent') || '').slice(0, 160)}), {expirationTtl: 900});
+      return json(req, 200, {ok: true});
+    }
+    if (url.pathname === '/api/emparejar/estado' && req.method === 'GET') {
+      const id = url.searchParams.get('id') || '';
+      if (!/^[a-z0-9]{16,40}$/.test(id)) return json(req, 400, {error: 'id'});
+      if (!(await env.DATOS.get('aprobado:' + id, {cacheTtl: 30}))) return json(req, 200, {listo: false});
+      await env.DATOS.delete('aprobado:' + id); await env.DATOS.delete('pedido:' + id);
+      return json(req, 200, {listo: true, key: env.APP_KEY});
+    }
+    if (!url.pathname.startsWith('/api/finanzas') && !['/api/actividad', '/api/respaldo', '/api/emparejar', '/api/emparejar/pedidos', '/api/emparejar/aprobar'].includes(url.pathname)) return json(req, 404, {error: 'no encontrado'});
     const role = await who(req, env);
+    if (url.pathname === '/api/emparejar/pedidos' && req.method === 'GET') {
+      if (role !== 'mac') return json(req, 403, {error: 'solo el Mac'});
+      const {keys} = await env.DATOS.list({prefix: 'pedido:'});
+      const out = (await Promise.all(keys.slice(0, 20).map(k => env.DATOS.get(k.name)))).filter(Boolean).map(v => JSON.parse(v));
+      return json(req, 200, out.sort((a, b) => b.at - a.at));
+    }
+    if (url.pathname === '/api/emparejar/aprobar' && req.method === 'POST') {
+      if (role !== 'mac') return json(req, 403, {error: 'solo el Mac'});
+      const id = String((await req.json().catch(() => ({}))).id || '');
+      if (!/^[a-z0-9]{16,40}$/.test(id)) return json(req, 400, {error: 'id'});
+      await env.DATOS.put('aprobado:' + id, '1', {expirationTtl: 900});
+      return json(req, 200, {ok: true});
+    }
     if (url.pathname === '/api/emparejar' && req.method === 'POST') {
       if (role !== 'mac') return json(req, 403, {error: 'solo el Mac'});
       const n = new Uint32Array(1); crypto.getRandomValues(n);

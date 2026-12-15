@@ -59,11 +59,11 @@
 
   function linkScreen() {
     return `<section class="card fz-link"><span class="eyebrow">FINANZAS</span><h2>Activa tus finanzas</h2>
-      <p class="muted">Solo se hace una vez en cada dispositivo. Escribe el <b>código de 6 cifras</b> que te da Claude.</p>
+      <p class="muted">Se activa sola en unos segundos, no tienes que hacer nada. ${pairState === 'pidiendo' ? '⏳ Esperando la aprobación de tu Mac…' : ''}</p>
+      <details class="fz-small"><summary class="muted">Tengo un código o la clave</summary>
       <input id="fz-code" inputmode="numeric" pattern="[0-9]*" maxlength="7" autocomplete="one-time-code" placeholder="123456" aria-label="Código de 6 cifras" class="fz-code">
-      <div class="actions"><button class="primary" onclick="SebasFinanzasUI.code()">Activar</button></div>
-      <details class="fz-small"><summary class="muted">Tengo la clave larga</summary>
-      <div class="actions"><button onclick="SebasFinanzasUI.pasteLink()">Pegar y activar</button></div>
+      <div class="actions"><button onclick="SebasFinanzasUI.code()">Activar con código</button></div>
+      <div class="actions"><button onclick="SebasFinanzasUI.pasteLink()">Pegar clave y activar</button></div>
       <input id="fz-key" type="password" autocomplete="off" placeholder="Pega la clave" aria-label="Clave de finanzas">
       <div class="actions"><button onclick="SebasFinanzasUI.link()">Activar</button></div></details>
       ${S.error ? `<p class="fz-err">${esc(S.error)}</p>` : ''}</section>`;
@@ -412,6 +412,40 @@
     if (i >= 0) { all[i] = fix; put(K.fix, all); }
   }
 
+  // ── Activación automática ─────────────────────────────────────────────
+  // Sin clave, la app pide acceso a tu servidor y pregunta cada 5 s; cuando el Mac la aprueba,
+  // recibe la clave y se conecta sola (finanzas, horas de KLIMB y copia de tus datos).
+  let pairState = '';
+  const pairId = () => {
+    let id = get('sebasPairIdV1', '');
+    if (!/^[a-z0-9]{16,40}$/.test(id)) { const b = new Uint8Array(12); crypto.getRandomValues(b); id = [...b].map(x => x.toString(36).padStart(2, '0')).join('').slice(0, 24); put('sebasPairIdV1', id); }
+    return id;
+  };
+  const linked = key => {
+    put(K.key, key); localStorage.removeItem('sebasPairIdV1'); pairState = 'ok'; S.error = '';
+    load(true);
+    try { globalThis.SebasFocus?.refresh?.(); } catch { /* nada */ }
+    try { if (typeof view === 'function' && typeof activeTab !== 'undefined') view(activeTab, true); } catch { /* nada */ }
+  };
+  async function autoPair() {
+    if (get(K.key, '')) return;
+    const base = get(K.url, DEFAULT_URL), id = pairId(), start = Date.now();
+    let asked = 0;
+    pairState = 'pidiendo'; if (activeTabIsFinanzas()) render();
+    while (!get(K.key, '') && Date.now() - start < 30 * 60e3) {
+      try {
+        if (Date.now() - asked > 5 * 60e3) { await fetch(base + '/api/emparejar/pedir', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id}), cache: 'no-store'}); asked = Date.now(); }
+        const r = await fetch(base + '/api/emparejar/estado?id=' + id, {cache: 'no-store'});
+        const d = r.ok ? await r.json() : {};
+        if (d.listo && d.key) return linked(d.key);
+      } catch { /* sin red: se reintenta */ }
+      await new Promise(res => setTimeout(res, 5000));
+    }
+    pairState = '';
+  }
+  const activeTabIsFinanzas = () => { try { return activeTab === 'finanzas'; } catch { return false; } };
+  setTimeout(autoPair, 800);
+
   globalThis.SebasFinanzasUI = {
     screen, render, load,
     link() {
@@ -426,8 +460,7 @@
         const r = await fetch(get(K.url, DEFAULT_URL) + '/api/emparejar/usar', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({code: c}), cache: 'no-store'});
         const d = await r.json().catch(() => ({}));
         if (!r.ok || !d.key) { S.error = d.error || 'No se pudo activar. Pide un código nuevo.'; return render(); }
-        put(K.key, d.key); S.error = ''; load(true);
-        try { globalThis.SebasFocus?.refresh?.(); } catch { /* nada */ }
+        linked(d.key);
       } catch { S.error = 'Sin conexión. Inténtalo otra vez.'; render(); }
     },
     async pasteLink() {
