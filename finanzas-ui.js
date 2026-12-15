@@ -307,27 +307,31 @@
   }
 
   function budgetTab(all, scoped, m) {
-    const s = F.summary(scoped, m), avg = averages(scoped, m), own = budgets();
+    const s = F.summary(scoped, m), avg = averages(scoped, m), own = budgets(), mineAll = get(K.budget, {});
     const spent = Object.fromEntries(s.cats.filter(c => c.total < 0).map(c => [c.cat, -c.total]));
-    const cats = F.CATEGORIES.filter(c => (c.group === 'personal' || c.group === 'klimb') && (S.ui.scope === 'todo' || c.group === S.ui.scope) && (own[c.id] || avg[c.id] > 1 || spent[c.id]));
-    const rowsB = cats.map(c => ({c, spent: spent[c.id] || 0, limit: own[c.id] || Math.ceil((avg[c.id] || 0) / 10) * 10, mine: !!own[c.id]})).filter(x => x.limit > 0 || x.spent > 0).sort((a, b) => b.spent / (b.limit || 1) - a.spent / (a.limit || 1));
-    const totLimit = rowsB.reduce((n, x) => n + x.limit, 0), totSpent = rowsB.reduce((n, x) => n + x.spent, 0);
-    const rec = recurring(scoped);
     const bar = (sp, lim) => { const p = lim ? sp / lim : 1; return `<div class="fz-prog ${p > 1 ? 'over' : p > .8 ? 'warn' : ''}"><i style="width:${Math.min(100, p * 100).toFixed(1)}%"></i></div>`; };
-    return `<section class="card fz-budget">
-        <div class="fz-head"><h2>Presupuesto del mes</h2></div>
-        <p class="muted fz-small">Por defecto, tu media de los 3 meses anteriores. Toca una categoría para fijar tu límite.</p>
-        <div class="fz-btotal"><b>${eur(totSpent)}</b><span>de ${eur(totLimit)}</span></div>${bar(totSpent, totLimit)}
-        ${rowsB.map(x => `<div class="fz-brow">
-          <button class="fz-bhead" onclick="SebasFinanzasUI.editBudget('${x.c.id}')">${ico(x.c.id)}<span class="fz-cn">${esc(x.c.name)}<small>${x.c.group === 'klimb' ? 'KLIMB · ' : ''}${x.mine ? 'tu límite' : 'tu media'}</small></span><b>${eur(x.spent).replace(',00', '')} <small>/ ${eur(x.limit).replace(',00', '')}</small></b></button>
+    const group = g => F.CATEGORIES.filter(c => c.group === g && c.id !== 'personal.personas' && (own[c.id] || avg[c.id] > 1 || spent[c.id]))
+      .map(c => ({c, spent: spent[c.id] || 0, limit: own[c.id] || Math.ceil((avg[c.id] || 0) / 10) * 10, mine: !!mineAll[c.id], tope: !!own[c.id] && !mineAll[c.id]}))
+      .filter(x => x.limit > 0 || x.spent > 0).sort((a, b) => b.limit - a.limit);
+    const row = x => `<div class="fz-brow">
+          <button class="fz-bhead" onclick="SebasFinanzasUI.editBudget('${x.c.id}')">${ico(x.c.id)}<span class="fz-cn">${esc(x.c.name)}<small>${x.mine ? 'tu límite' : x.tope ? 'tu tope' : 'tu media'}</small></span><b>${eur(x.spent).replace(',00', '')} <small>/ ${eur(x.limit).replace(',00', '')}</small></b></button>
           ${bar(x.spent, x.limit)}
-          ${S.ui.editing === x.c.id ? `<div class="fz-bedit"><input id="fz-blimit" type="number" inputmode="decimal" min="0" step="10" value="${x.limit}" aria-label="Límite en euros"><button class="primary" onclick="SebasFinanzasUI.saveBudget('${x.c.id}')">Guardar</button>${x.mine ? `<button onclick="SebasFinanzasUI.saveBudget('${x.c.id}',true)">Usar media</button>` : ''}</div>` : ''}
-        </div>`).join('') || '<p class="muted">Aún no hay gastos para calcular presupuestos.</p>'}
-      </section>
-      <section class="card fz-cats"><h2>Pagos fijos y suscripciones</h2>
-        ${rec.length ? `<p class="muted fz-small">Se repiten casi todos los meses: unos ${eur(rec.reduce((n, x) => n + x.avg, 0)).replace(',00', '')} al mes · ${eur(rec.reduce((n, x) => n + x.avg, 0) * 12).replace(',00', '')} al año.</p>
-        <div class="fz-catlist">${rec.map(x => `<button class="fz-cat" onclick="SebasFinanzasUI.searchFor('${esc(x.merchant).replace(/'/g, '&#39;')}')">${ico(x.cat)}<span class="fz-cn">${esc(x.merchant)}<small>${esc(F.BY_ID[x.cat]?.name)} · ${x.months.size} meses</small></span><b>${eur(-x.avg)}<small>/mes</small></b></button>`).join('')}</div>` : '<p class="muted">Todavía no hay pagos que se repitan cada mes.</p>'}
-      </section>`;
+          ${S.ui.editing === x.c.id ? `<div class="fz-bedit"><input id="fz-blimit" type="number" inputmode="decimal" min="0" step="10" value="${x.limit}" aria-label="Límite en euros"><button class="primary" onclick="SebasFinanzasUI.saveBudget('${x.c.id}')">Guardar</button>${x.mine ? `<button onclick="SebasFinanzasUI.saveBudget('${x.c.id}',true)">Quitar mi límite</button>` : ''}</div>` : ''}
+        </div>`;
+    const block = (g, name) => {
+      const l = group(g); if (!l.length) return '';
+      const lim = l.reduce((n, x) => n + x.limit, 0), sp = l.reduce((n, x) => n + x.spent, 0);
+      return `<section class="card fz-budget"><div class="fz-head"><h2>${name}</h2></div>
+        <div class="fz-btotal"><b>${eur(sp)}</b><span>de ${eur(lim)}</span></div>${bar(sp, lim)}
+        ${l.map(row).join('')}</section>`;
+    };
+    const fx = (S.data?.fijos || []).filter(f => f.eur != null);
+    const fxBlock = (g, name) => { const l = fx.filter(f => (f.cat || '').startsWith(g + '.')).sort((a, b) => b.eur - a.eur); return l.length ? `<h3 class="fz-fx-h">${name} · ${eur(-l.reduce((n, f) => n + f.eur, 0))}/mes</h3>
+        <div class="fz-catlist">${l.map(f => `<div class="fz-cat">${ico(f.cat)}<span class="fz-cn">${esc(f.who)}<small>${f.presupuesto ? (f.calculado ? 'media al mes' : 'tope al mes') : 'día ' + f.dia}</small></span><b>${eur(-f.eur)}</b></div>`).join('')}</div>` : ''; };
+    const show = g => S.ui.scope === 'todo' || S.ui.scope === g;
+    return `<p class="muted fz-small fz-bnote">Lo que llevas este mes en cada categoría frente a tu tope (súper, comer fuera, transporte) o tu media de los 3 meses anteriores. Toca una para cambiar el límite.</p>
+      ${show('personal') ? block('personal', 'Personal') : ''}${show('klimb') ? block('klimb', 'KLIMB') : ''}
+      <section class="card fz-cats"><h2>Gastos fijos</h2>${show('personal') ? fxBlock('personal', 'Personal') : ''}${show('klimb') ? fxBlock('klimb', 'KLIMB') : ''}</section>`;
   }
 
   function screen() {
