@@ -463,6 +463,24 @@
         linked(d.key);
       } catch { S.error = 'Sin conexión. Inténtalo otra vez.'; render(); }
     },
+    // Deslizar hacia abajo: pide al Mac que consulte Wise y espera hasta 2 min a que lleguen datos nuevos.
+    async pull(say = () => {}) {
+      const key = get(K.key, ''); if (!key) return 'Finanzas sin activar';
+      if (!S.data?.generated) await load(true);
+      const base = get(K.url, DEFAULT_URL), before = S.data?.generated || '';
+      try {
+        const r = await fetch(base + '/api/finanzas/actualizar', {method: 'POST', headers: {Authorization: 'Bearer ' + key}, cache: 'no-store'});
+        if (!r.ok) throw Error();
+      } catch { await load(true); return 'Sin conexión con tu Mac'; }
+      say('Pidiendo tus movimientos a Wise…');
+      for (let i = 0; i < 24; i++) {
+        await new Promise(res => setTimeout(res, 5000));
+        await load(true);
+        if ((S.data?.generated || '') !== before) return '✓ Actualizado con Wise';
+        if (i === 12) say('Tu Mac está consultando Wise…');
+      }
+      return 'Tu Mac no ha respondido. ¿Está encendido?';
+    },
     async pasteLink() {
       let v = '';
       try { v = ((await globalThis.navigator?.clipboard?.readText?.()) || '').trim(); } catch (e) { v = ''; }

@@ -51,6 +51,9 @@ export class EnableBankingClient {
     for (const [k, v] of Object.entries(query || {})) if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, v);
     const headers = {Authorization: 'Bearer ' + signJwt({appId: this.appId, privateKey: this.privateKey, now: this.clock()}), Accept: 'application/json'};
     if (body) headers['Content-Type'] = 'application/json';
+    // Si la consulta la pide el usuario desde el móvil, se avisa al banco de que está delante (PSD2).
+    const env = globalThis.process?.env || {};
+    if (env.SEBAS_PSU_IP && path.startsWith('/accounts/')) { headers['Psu-Ip-Address'] = env.SEBAS_PSU_IP; if (env.SEBAS_PSU_UA) headers['Psu-User-Agent'] = env.SEBAS_PSU_UA; }
     const res = await this.fetcher(url.toString(), {method, headers, body: body ? JSON.stringify(body) : undefined});
     let data = null;
     try { data = await res.json(); } catch { data = null; }

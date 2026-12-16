@@ -66,13 +66,27 @@ try {
     const r = await call('/api/emparejar', {method: 'POST', body: '{}'});
     console.log(`Código para Sebas OS → Finanzas: ${r.code} (vale ${r.minutos} minutos, una sola vez)`);
   } else if (cmd === 'auto') {
-    // Para launchd cada 30 min: Wise solo si la última consulta tiene más de 5 h (PSD2: máx. 4 automáticas al día).
+    // launchd cada minuto. Sincroniza cada 10 min (Wise solo si hace más de 5 h: PSD2, máx. 4 automáticas al día)
+    // y al momento cuando deslizas hacia abajo en el móvil (entonces Wise sí, porque estás delante).
     const {DEFAULT_STATE} = await import('../banking/store.mjs');
     const st = await readJson(DEFAULT_STATE, {});
-    const wise = !st.lastSync || Date.now() - st.lastSync > 5 * 3600e3;
-    const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), 'sync', ...(wise ? [] : ['--sin-wise'])], {encoding: 'utf8'});
-    console.log(new Date().toISOString() + (wise ? ' con Wise · ' : ' · ') + (r.stdout || '').split('\n')[0] + (r.stderr ? ' · ' + r.stderr.trim() : ''));
-    process.exitCode = r.status || 0;
+    const AUTO = resolve(process.env.HOME, '.local/share/sebas-os/finanzas/auto-state.json');
+    const me = await readJson(AUTO, {});
+    let pedido = null;
+    try { pedido = await (await cloud()).call('/api/finanzas/actualizar'); } catch { /* sin red */ }
+    const want = !!(pedido?.at && pedido.at > (me.lastPedido || 0));
+    const due = Date.now() - (me.lastRun || 0) > 9.5 * 60e3;
+    if (want || due) {
+      const wise = want ? Date.now() - (st.lastSync || 0) > 60e3 : !st.lastSync || Date.now() - st.lastSync > 5 * 3600e3;
+      const env = {...process.env};
+      if (want && pedido.ip) { env.SEBAS_PSU_IP = pedido.ip; env.SEBAS_PSU_UA = pedido.ua || ''; }
+      const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), 'sync', ...(wise ? [] : ['--sin-wise'])], {encoding: 'utf8', env});
+      console.log(new Date().toISOString() + (want ? ' pedido del móvil ·' : '') + (wise ? ' con Wise · ' : ' · ') + (r.stdout || '').split('\n')[0] + (r.stderr ? ' · ' + r.stderr.trim() : ''));
+      if (want) { me.lastPedido = pedido.at; try { await (await cloud()).call('/api/finanzas/actualizar', {method: 'DELETE'}); } catch { /* se limpia solo */ } }
+      me.lastRun = Date.now();
+      await writeFile(AUTO, JSON.stringify(me), {mode: 0o600});
+      process.exitCode = r.status || 0;
+    }
   } else if (cmd === 'sync') {
     const {call} = await cloud();
     // 1. Correcciones hechas en el móvil → reglas aprendidas.

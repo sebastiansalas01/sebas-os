@@ -102,6 +102,18 @@ export default {
       return json(req, 200, {ok: true});
     }
 
+    // Deslizar hacia abajo en el móvil: pide al Mac que consulte Wise ya.
+    // Se guarda la IP y el navegador del móvil para avisar a Wise de que estás delante (PSD2).
+    if (url.pathname === '/api/finanzas/actualizar') {
+      if (req.method === 'POST' && role === 'app') {
+        await env.DATOS.put('actualizar', JSON.stringify({at: Date.now(), ip: req.headers.get('CF-Connecting-IP') || '', ua: (req.headers.get('User-Agent') || '').slice(0, 200)}), {expirationTtl: 3600});
+        return json(req, 200, {ok: true});
+      }
+      if (req.method === 'GET' && role === 'mac') return new Response(await env.DATOS.get('actualizar') || 'null', {headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}});
+      if (req.method === 'DELETE' && role === 'mac') { await env.DATOS.delete('actualizar'); return json(req, 200, {ok: true}); }
+      return json(req, 403, {error: 'no permitido'});
+    }
+
     // Horas activas de KLIMB (las calcula el Mac a partir de tus sesiones de Claude).
     if (url.pathname === '/api/actividad' && req.method === 'GET') {
       return new Response(await env.DATOS.get('actividad') || '{"dias":[]}', {headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors(req)}});

@@ -202,3 +202,9 @@ html body .fo-mini.on{background:color-mix(in srgb,var(--c) 16%,#fff)!important;
 .fo-iconcard p{margin:6px 0 10px}.fo-steps{margin:0 0 12px;padding-left:20px;display:grid;gap:8px;font-size:14px}.fo-steps .fo-btn{width:auto}
 .fo-restore{border-left:4px solid var(--teal,#2a9d8f)}.fo-restore p{margin:6px 0 10px}
 #fo-bk-msg textarea{display:block;width:100%;margin:8px 0;font-size:16px;border:1px solid #dde3e8;border-radius:12px;padding:10px;box-sizing:border-box}
+
+.fo-ptr{position:fixed;top:calc(env(safe-area-inset-top) - 52px);left:50%;transform:translate(-50%,0);z-index:60;display:flex;align-items:center;gap:8px;background:#fff;color:var(--ink,#16324a);border-radius:999px;padding:9px 16px;box-shadow:0 6px 20px rgba(20,40,60,.14);font-size:13.5px;opacity:0;transition:transform .25s ease,opacity .2s;pointer-events:none;white-space:nowrap}
+.fo-ptr.show{opacity:1;transition:opacity .2s}.fo-ptr span{display:inline-block;transition:transform .2s;color:var(--teal,#2a9d8f);font-weight:700}
+.fo-ptr.ready span{transform:rotate(180deg)}.fo-ptr.busy span{animation:fo-spin 1s linear infinite}.fo-ptr.busy span::before{content:''}.fo-ptr.done span{transform:none}
+@keyframes fo-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.fo-ptr.busy span{animation:none}}

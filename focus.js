@@ -532,6 +532,39 @@
   setInterval(autoAct, 5 * 60e3);
   document.addEventListener('visibilitychange', autoAct);
 
+  // ── Deslizar hacia abajo para actualizar ──────────────────────────────
+  // En lo alto de la pantalla, tira hacia abajo y suelta: horas de KLIMB, finanzas (Wise) y versión de la app.
+  const ptr = document.createElement('div'); ptr.className = 'fo-ptr'; ptr.innerHTML = '<span>↓</span><b>Desliza para actualizar</b>'; document.body.appendChild(ptr);
+  let pY = null, pX = 0, pDy = 0, pBusy = false;
+  const ptrSay = (t, cls = '') => { ptr.querySelector('b').textContent = t; ptr.querySelector('span').textContent = cls.includes('busy') ? '↻' : cls.includes('done') ? '' : '↓'; ptr.className = 'fo-ptr ' + cls; };
+  const scrolledInside = el => { for (; el && el !== document.body; el = el.parentElement) if (el.scrollTop > 0) return true; return false; };
+  document.addEventListener('touchstart', e => {
+    if (pBusy || e.touches.length !== 1 || window.scrollY > 0 || scrolledInside(e.target) || e.target.closest?.('input,textarea,select,.fz-sheet,[role=dialog]')) { pY = null; return; }
+    pY = e.touches[0].clientY; pX = e.touches[0].clientX; pDy = 0;
+  }, {passive: true});
+  document.addEventListener('touchmove', e => {
+    if (pY == null) return;
+    const dy = e.touches[0].clientY - pY, dx = Math.abs(e.touches[0].clientX - pX);
+    if (dy <= 0 || dx > dy) { pDy = 0; ptr.style.transform = ''; ptr.className = 'fo-ptr'; return; }
+    pDy = dy; const d = Math.min(dy * 0.5, 70);
+    ptr.style.transform = `translate(-50%, ${d}px)`;
+    ptrSay(dy > 90 ? 'Suelta para actualizar' : 'Desliza para actualizar', 'show' + (dy > 90 ? ' ready' : ''));
+  }, {passive: true});
+  document.addEventListener('touchend', () => {
+    if (pY == null) return; pY = null;
+    if (pDy > 90) pullRefresh(); else { ptr.style.transform = ''; ptr.className = 'fo-ptr'; }
+  });
+  async function pullRefresh() {
+    pBusy = true; haptic(); ptr.style.transform = 'translate(-50%, 56px)'; ptrSay('Actualizando…', 'show busy');
+    try { (await navigator.serviceWorker?.getRegistration())?.update(); } catch { /* nada */ }
+    loadAct(true);
+    const msg = g.SebasFinanzasUI?.pull ? await g.SebasFinanzasUI.pull(t => ptrSay(t, 'show busy')) : '';
+    await loadAct(true);
+    view(activeTab, true);
+    ptrSay(msg || '✓ Actualizado', 'show done');
+    setTimeout(() => { ptr.style.transform = ''; ptr.className = 'fo-ptr'; pBusy = false; }, 1800);
+  }
+
   const haptic = () => { try { navigator.vibrate?.(12); } catch { /* sin vibración */ } };
   g.SebasFocus = {
     HABITS, dayScore, streak, progress,
