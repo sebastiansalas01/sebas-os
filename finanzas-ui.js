@@ -154,7 +154,9 @@
       const key = 'fijo:' + f.who;
       if (off.has(key) || f.eur == null || !f.dia) continue;
       // Si ya lo pagaste este ciclo (movimiento parecido en los últimos 20 días), toca el siguiente.
-      const paid = f.key ? scoped.filter(r => r.key === f.key && r.eur < 0 && r.date > addDays(today, -20)).sort((a, b) => b.date.localeCompare(a.date))[0] : null;
+      // Primero por nombre (el Mac ya marca qué cargo es de qué fijo); si nadie más comparte su comercio, también por comercio.
+      const shared = (S.data?.fijos || []).some(o => o !== f && o.key && o.key === f.key);
+      const paid = scoped.filter(r => r.eur < 0 && r.date > addDays(today, -20) && (r.fijo === f.who || (!r.fijo && f.key && !shared && r.key === f.key))).sort((a, b) => b.date.localeCompare(a.date))[0] || null;
       let d = nextDate(f.dia, paid ? addDays(paid.date, 5) : today);
       for (let n = 0; d <= end && n < 3; n++) {
         out.push({who: f.who, key, cat: f.cat, amount: -Math.round(f.eur * 100) / 100, orig: f.currency !== 'EUR' ? `${f.amount} ${f.currency}` : '', date: d, dia: f.dia, note: f.nota || '', fijo: true, paid: paid?.date || '', fuente: f.fuente || ''});

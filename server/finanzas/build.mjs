@@ -117,6 +117,19 @@ function withMedia(x, rows) {
   return {...x, amount: Math.round(total / n * 100) / 100, currency: 'EUR', calculado: true};
 }
 
+// Los cargos que son un gasto fijo tuyo llevan su nombre (p. ej. «Apple.com/bill» de 2,99 € → «iCloud»).
+// Empareja por comercio y, como varias suscripciones se cobran por el mismo comercio (Apple), también por importe (±5 %).
+export function nameFijos(rows, fijos) {
+  const list = fijos.filter(f => f && f.key && f.who && Number(f.amount) > 0 && !f.presupuesto);
+  for (const r of rows) {
+    if (!(r.amount < 0) || r.parent || !r.key) continue;
+    const hits = list.filter(f => (r.key === f.key || r.key.startsWith(f.key + ' '))
+      && (f.currency || 'EUR') === r.currency && Math.abs(Math.abs(r.amount) - Number(f.amount)) <= Math.max(0.05 * Number(f.amount), 0.01));
+    if (hits.length === 1) { r.fijo = hits[0].who; r.orig = r.merchant; r.merchant = hits[0].who; }
+  }
+  return rows;
+}
+
 export async function build({statePath = DEFAULT_STATE, fetcher = fetch} = {}) {
   const state = await readJson(statePath, {transactions: {}, accounts: {}});
   const learned = await readJson(resolve(CONFIG, 'learned.json'), {});
@@ -124,6 +137,7 @@ export async function build({statePath = DEFAULT_STATE, fetcher = fetch} = {}) {
   const r = await rates(state.transactions, {fetcher});
   const rows = F.ledger(state.transactions, {learned, overrides, rates: r, accounts: state.accounts});
   const kl = await klimbInfo(rows);
+  nameFijos(rows, await readJson(resolve(CONFIG, 'fijos.json'), []));
   const out = {
     version: 1, generated: new Date().toISOString(), lastSync: state.lastSync || null,
     accounts: Object.entries(state.accounts || {}).map(([uid, a]) => {

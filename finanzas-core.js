@@ -196,7 +196,7 @@
       const c = byCat[r.cat] ||= {cat: r.cat, total: 0, n: 0};
       c.total += r.eur; c.n++;
       byGroup[r.group] = (byGroup[r.group] || 0) + r.eur;
-      const k = r.cat + '|' + r.key, mm = byMerchant[k] ||= {merchant: r.merchant, key: r.key, cat: r.cat, total: 0, n: 0};
+      const k = r.cat + '|' + r.key + '|' + (r.fijo || ''), mm = byMerchant[k] ||= {merchant: r.merchant, key: r.key, cat: r.cat, total: 0, n: 0};
       mm.total += r.eur; mm.n++;
     }
     const cats = Object.values(byCat).map(c => ({...c, total: round(c.total), ...BY_ID[c.cat]})).sort((a, b) => a.total - b.total);
